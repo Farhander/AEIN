@@ -6,10 +6,10 @@ import {
 import {
   initializeFirestore, persistentLocalCache, persistentMultipleTabManager, connectFirestoreEmulator,
   doc, collection, onSnapshot, writeBatch, increment, serverTimestamp, query, where, orderBy,
-  getDocs, getDocFromServer, updateDoc, setDoc,
+  getDocs, getDocFromServer, updateDoc, setDoc, runTransaction,
 } from 'firebase/firestore';
 import {
-  esc, num, grams, rp, rpSigned, rpShort, pct, parseMoney, parseGram, round6, todayStr, curMonth,
+  esc, num, grams, rp, rpSigned, rpShort, pct, parseMoney, parseGram, parsePrice, round6, todayStr, curMonth,
   monthAdd, monthName, monthShort, dayLabel, timeAgo,
 } from './util.js';
 import { segmentedBar, hBars, groupedColumns, slotVar, table } from './charts.js';
@@ -49,12 +49,22 @@ const DEFAULTS = {
   stockApiUrl: CFG.stockApiUrl || '',
 };
 const DEFAULT_FOLDERS = [
-  { name: 'Operasional Bulanan', kind: 'cash', emoji: '🛒' },
-  { name: 'Uang Darurat', kind: 'cash', emoji: '🛟' },
-  { name: 'Investasi Emas', kind: 'gold', emoji: '🪙' },
-  { name: 'Investasi Saham', kind: 'stock', emoji: '📈' },
+  { name: 'Uang Bulanan', kind: 'cash', group: 'operasional', emoji: '🛒' },
+  { name: 'Dana Darurat', kind: 'cash', group: 'tabungan', emoji: '🛟' },
+  { name: 'Rumah AN Sherina', kind: 'cash', group: 'tabungan', emoji: '🏠' },
+  { name: 'Pajak Mobil n Motor', kind: 'cash', group: 'tabungan', emoji: '🚗' },
+  { name: 'Emas', kind: 'gold', group: 'aset', emoji: '🪙' },
+  { name: 'Saham', kind: 'stock', group: 'aset', emoji: '📈' },
 ];
 const KIND = { cash: 'Uang', gold: 'Emas', stock: 'Saham' };
+// Grup di beranda (dropdown). Slot warna tetap per grup.
+const GROUPS = [
+  { id: 'operasional', name: 'Operasional', emoji: '💳', slot: 4 },
+  { id: 'tabungan', name: 'Tabungan', emoji: '🏦', slot: 5 },
+  { id: 'aset', name: 'Aset', emoji: '📊', slot: 6 },
+];
+const GROUP_NAME = Object.fromEntries(GROUPS.map((g) => [g.id, g.name]));
+const groupOf = (f) => f.group || (f.kind !== 'cash' ? 'aset' : /operasional|bulanan/i.test(f.name) ? 'operasional' : 'tabungan');
 
 const S = {
   user: null,
@@ -72,6 +82,7 @@ const S = {
   pending: false,
   online: navigator.onLine,
   chartTable: false,
+  open: JSON.parse(localStorage.getItem('aein_open') || '{}'),
 };
 
 /* ---------------- Auth ---------------- */
@@ -143,12 +154,43 @@ async function ensureSeed() {
     if (e.code === 'permission-denied') { S.denied = true; render(); }
     return; // offline: lewati
   }
-  if (snap.exists()) return;
+  if (snap.exists()) {
+    if (!snap.data().layoutV2) await migrateV2().catch((e) => console.warn('migrasi', e));
+    return;
+  }
   const b = writeBatch(db);
-  b.set(hhRef, { settings: DEFAULTS, createdAt: serverTimestamp(), createdBy: S.user.uid });
+  b.set(hhRef, { settings: DEFAULTS, layoutV2: true, createdAt: serverTimestamp(), createdBy: S.user.uid });
   DEFAULT_FOLDERS.forEach((f, i) =>
     b.set(doc(foldersCol), { ...f, order: i, color: i, archived: false, balance: 0, grams: 0, goldCost: 0, holdings: {}, createdAt: serverTimestamp() }));
   await b.commit();
+}
+
+// Sekali jalan: susun folder lama ke grup Operasional/Tabungan/Aset, ganti nama bawaan, tambah folder yang belum ada.
+async function migrateV2() {
+  const existing = (await getDocs(foldersCol)).docs.map((d) => ({ id: d.id, ...d.data() }));
+  await runTransaction(db, async (tr) => {
+    const h = await tr.get(hhRef);
+    if (h.data()?.layoutV2) return; // sudah dikerjakan HP lain
+    const rename = { 'Operasional Bulanan': 'Uang Bulanan', 'Uang Darurat': 'Dana Darurat', 'Investasi Emas': 'Emas', 'Investasi Saham': 'Saham' };
+    const names = new Set();
+    for (const f of existing) {
+      const upd = {};
+      if (!f.group) upd.group = groupOf(f);
+      if (rename[f.name]) upd.name = rename[f.name];
+      names.add((upd.name || f.name).toLowerCase());
+      if (Object.keys(upd).length) tr.update(doc(foldersCol, f.id), upd);
+    }
+    const usedColors = new Set(existing.map((f) => f.color));
+    let order = Math.max(-1, ...existing.map((f) => f.order ?? 0)) + 1;
+    for (const d of DEFAULT_FOLDERS) {
+      if (names.has(d.name.toLowerCase())) continue;
+      if (d.kind !== 'cash' && existing.some((f) => f.kind === d.kind)) continue;
+      let color = 0; while (usedColors.has(color)) color++;
+      usedColors.add(color);
+      tr.set(doc(foldersCol), { ...d, order: order++, color, archived: false, balance: 0, grams: 0, goldCost: 0, holdings: {}, createdAt: serverTimestamp() });
+    }
+    tr.set(hhRef, { layoutV2: true }, { merge: true });
+  });
 }
 
 function subscribe() {
@@ -158,7 +200,9 @@ function subscribe() {
     render();
   }, onErr));
   unsubs.push(onSnapshot(query(foldersCol, orderBy('order')), { includeMetadataChanges: true }, (s) => {
-    S.folders = s.docs.map((d) => ({ id: d.id, ...d.data() }));
+    // Urutkan per grup (Operasional → Tabungan → Aset), lalu urutan di dalam grup
+    const gi = (f) => GROUPS.findIndex((g) => g.id === groupOf(f));
+    S.folders = s.docs.map((d) => ({ id: d.id, ...d.data() })).sort((x, y) => gi(x) - gi(y) || (x.order ?? 0) - (y.order ?? 0));
     S.foldersLoaded = true;
     S.pendingFolders = s.metadata.hasPendingWrites;
     render();
@@ -375,40 +419,58 @@ function folderCard(f) {
       pl = `<div class="pl ${d >= 0 ? 'up' : 'down'}">${d >= 0 ? '▲' : '▼'} ${pct((d / inv) * 100)}</div>`;
     }
   }
-  return `<button class="fcard" data-act="openFolder" data-id="${f.id}">
-    <span class="fdot" style="background:${slotVar(f.color)}"></span>
+  return `<button class="frow" data-act="openFolder" data-id="${f.id}">
     <span class="femoji">${esc(f.emoji || '📁')}</span>
     <span class="fbody"><span class="fname">${esc(f.name)}</span><span class="fsub">${esc(sub)}</span></span>
     <span class="fval"><span class="${v < 0 ? 'neg' : ''}">${rp(v)}</span>${pl}</span>
   </button>`;
 }
 
+function groupTotals(fs) {
+  return GROUPS.map((g) => {
+    const list = fs.filter((f) => groupOf(f) === g.id);
+    const value = list.reduce((a, f) => a + folderValue(f), 0);
+    const invested = g.id === 'aset' ? list.reduce((a, f) => a + folderInvested(f), 0) : 0;
+    const holdVal = g.id === 'aset' ? list.reduce((a, f) => a + folderValue(f) - (f.balance || 0), 0) : 0;
+    return { ...g, list, value, invested, holdVal };
+  });
+}
+
 function viewHome() {
   const fs = activeFolders();
   const total = fs.reduce((s, f) => s + folderValue(f), 0);
-  const cash = fs.reduce((s, f) => s + (f.balance || 0), 0);
-  const inv = total - cash;
   const { inc, exp } = monthStats();
-  const recent = sortTx(monthTx()).slice(0, 6);
+  const recent = sortTx(monthTx()).slice(0, 5);
+  const groups = groupTotals(fs).map((g) => {
+    const open = !!S.open[g.id];
+    let sub = `${g.list.length} folder`;
+    if (g.id === 'operasional') {
+      const out = monthTx().filter((t) => t.type === 'expense' && g.list.some((f) => f.id === t.folderId)).reduce((a, t) => a + t.amount, 0);
+      if (out) sub = `Keluar ${monthShort(S.month)}: ${rp(out)}`;
+    }
+    let pl = '';
+    if (g.invested > 0 && g.holdVal) {
+      const d = g.holdVal - g.invested;
+      pl = `<span class="pl ${d >= 0 ? 'up' : 'down'}">${d >= 0 ? '▲' : '▼'} ${pct((d / g.invested) * 100)}</span>`;
+    }
+    return `<section class="group card ${open ? 'open' : ''}">
+      <button class="ghead" data-act="toggleGroup" data-id="${g.id}" aria-expanded="${open}">
+        <span class="gdot" style="background:${slotVar(g.slot)}"></span>
+        <span class="fbody"><span class="gname">${g.emoji} ${g.name}</span><span class="fsub">${esc(sub)}</span></span>
+        <span class="fval"><span class="${g.value < 0 ? 'neg' : ''}">${rp(g.value)}</span>${pl}</span>
+        <span class="chev" aria-hidden="true">›</span>
+      </button>
+      ${open ? `<div class="gbody">${g.list.map(folderCard).join('') || '<p class="muted small pad">Belum ada folder di grup ini. Tambah lewat menu Atur.</p>'}</div>` : ''}
+    </section>`;
+  }).join('');
   return `
   <header class="top"><div><div class="hello">Hai, ${esc(firstName(myName()))} 👋</div><div class="brand">AEIN</div></div></header>
   <section class="hero card">
     <div class="label">Total aset</div>
     <div class="hero-num">${rp(total)}</div>
-    <div class="hero-sub"><span>Uang tunai <b>${rp(cash)}</b></span><span>Investasi <b>${rp(inv)}</b></span></div>
+    <div class="hero-mini"><div><span>Masuk ${monthShort(S.month)}</span><b class="up">${rp(inc)}</b></div><div><span>Keluar ${monthShort(S.month)}</span><b class="down">${rp(exp)}</b></div></div>
   </section>
-  ${monthNav()}
-  <section class="stats">
-    <div class="stat card"><div class="label">Pemasukan</div><div class="v up">${rp(inc)}</div></div>
-    <div class="stat card"><div class="label">Pengeluaran</div><div class="v down">${rp(exp)}</div></div>
-  </section>
-  <div class="quick">
-    <button class="qbtn" data-act="form" data-form="expense"><span>➖</span>Pengeluaran</button>
-    <button class="qbtn" data-act="form" data-form="income"><span>➕</span>Pemasukan</button>
-    <button class="qbtn" data-act="form" data-form="transfer"><span>🔁</span>Pindah saldo</button>
-  </div>
-  <h3 class="sec">Folder</h3>
-  <div class="flist">${fs.map(folderCard).join('') || '<p class="muted">Belum ada folder.</p>'}</div>
+  ${groups}
   <h3 class="sec">Transaksi terbaru <button class="link right" data-act="view" data-view="history">Lihat semua</button></h3>
   ${txList(recent)}
   `;
@@ -463,13 +525,7 @@ function viewHistory() {
 
 function viewCharts() {
   const fs = activeFolders();
-  const parts = fs.map((f) => ({ name: f.name, value: folderValue(f), slot: f.color }));
-  // >8 folder: sisanya digabung jadi "Lainnya"
-  let shown = parts.filter((p) => p.value > 0).sort((a, b) => (a.slot ?? 99) - (b.slot ?? 99));
-  if (shown.length > 8) {
-    const rest = shown.slice(7);
-    shown = [...shown.slice(0, 7), { name: 'Lainnya', value: rest.reduce((s, p) => s + p.value, 0), slot: -1 }];
-  }
+  const shown = groupTotals(fs).map((g) => ({ name: g.name, value: g.value, slot: g.slot })).filter((p) => p.value > 0);
   const total = shown.reduce((s, p) => s + p.value, 0);
 
   const byCat = {};
@@ -566,7 +622,7 @@ function viewSettings() {
   <h3 class="sec">Folder <button class="link right" data-act="newFolder">+ Tambah</button></h3>
   <div class="card list">${S.folders.map((f, i) => `<div class="li ${f.archived ? 'dim' : ''}">
       <span class="fdot" style="background:${slotVar(f.color)}"></span><span class="femoji">${esc(f.emoji || '📁')}</span>
-      <span class="grow">${esc(f.name)}<span class="muted small"> · ${KIND[f.kind]}${f.archived ? ' · diarsipkan' : ''}</span></span>
+      <span class="grow">${esc(f.name)}<span class="muted small"> · ${GROUP_NAME[groupOf(f)]} · ${KIND[f.kind]}${f.archived ? ' · diarsipkan' : ''}</span></span>
       <button class="icon-btn sm" data-act="moveFolder" data-id="${f.id}" data-d="-1" ${i === 0 ? 'disabled' : ''} aria-label="Naik">↑</button>
       <button class="icon-btn sm" data-act="moveFolder" data-id="${f.id}" data-d="1" ${i === S.folders.length - 1 ? 'disabled' : ''} aria-label="Turun">↓</button>
       <button class="icon-btn sm" data-act="editFolder" data-id="${f.id}" aria-label="Ubah">✎</button></div>`).join('')}</div>
@@ -774,7 +830,7 @@ function formGold(old, preset = {}) {
     ${sell ? `<div class="small muted" id="goldOwn"></div>` : ''}
     ${moneyInput('amount', old?.amount, { label: sell ? 'Uang diterima' : 'Total harga beli' })}
     <div class="hint" id="goldHint">${gp ? `Harga sekarang ≈ ${rp(gp)}/gram` : 'Harga emas belum tersedia'} ${gp ? '<button type="button" class="link" data-act="fillGold">Pakai harga ini</button>' : ''}</div>
-    ${chips(sell ? 'toId' : 'fromId', srcOpts, src, { label: sell ? 'Uangnya masuk ke' : 'Uangnya diambil dari' })}
+    ${chips(sell ? 'toId' : 'fromId', srcOpts, src, { label: sell ? 'Uangnya masuk ke' : 'Uangnya diambil dari', grid: true })}
     ${dateNote(old)}`, (form) => {
     const folderId = val(form, 'folderId');
     const g = round6(parseGram(form.elements.grams.value));
@@ -820,10 +876,14 @@ function formStock(old, preset = {}) {
     ${stocksF.length > 1 ? chips('folderId', folderOpts(stocksF, false), fid, { label: 'Folder saham', grid: true }) : `<input type="hidden" name="folderId" value="${fid}">`}
     <label>Kode saham<input name="ticker" value="${esc(old?.ticker || preset.ticker || '')}" placeholder="mis. BBCA" autocapitalize="characters" autocomplete="off" maxlength="6" ${old ? '' : 'autofocus'}></label>
     ${owned.length ? `<div class="chips small" id="ownedChips">${owned.map((h) => `<button type="button" class="chip" data-act="pickTicker" data-val="${h.ticker}">${h.ticker} · ${num(h.lots)} lot</button>`).join('')}</div>` : ''}
-    <label>Jumlah lot <span class="muted small">(1 lot = 100 lembar)</span><input name="lots" inputmode="numeric" value="${old?.lots || ''}" placeholder="0"></label>
-    ${moneyInput('amount', old?.amount, { label: sell ? 'Uang diterima (setelah fee)' : 'Total bayar (termasuk fee)' })}
+    <div class="two-col">
+      <label>Jumlah lot<input name="lots" inputmode="numeric" value="${old?.lots || ''}" placeholder="0"></label>
+      <label>${sell ? 'Harga jual' : 'Harga rata-rata'}/lembar<input name="price" inputmode="decimal" autocomplete="off" placeholder="mis. 66,54"></label>
+    </div>
+    <div class="small muted">1 lot = 100 lembar. Isi harga per lembar, total dihitung otomatis.</div>
+    ${moneyInput('amount', old?.amount, { label: sell ? 'Uang diterima (setelah fee)' : 'Total modal (termasuk fee)' })}
     <div class="hint" id="stockHint"></div>
-    ${chips(sell ? 'toId' : 'fromId', srcOpts, src, { label: sell ? 'Uangnya masuk ke' : 'Uangnya diambil dari' })}
+    ${chips(sell ? 'toId' : 'fromId', srcOpts, src, { label: sell ? 'Uangnya masuk ke' : 'Uangnya diambil dari', grid: true })}
     ${dateNote(old)}`, (form) => {
     const folderId = val(form, 'folderId');
     const ticker = form.elements.ticker.value.trim().toUpperCase();
@@ -844,9 +904,11 @@ function formStock(old, preset = {}) {
     toast(`${ticker} ${lots} lot tercatat`);
     if (!stockPrice(ticker)) setTimeout(() => refreshPrices(true), 800);
   }, { extra: editButtons(old) });
-  const hint = () => {
+  const hint = (e) => {
     const t = form.elements.ticker.value.trim().toUpperCase();
     const l = parseInt(form.elements.lots.value, 10) || 0;
+    const pr = parsePrice(form.elements.price.value);
+    if (e && (e.target.name === 'price' || e.target.name === 'lots') && pr > 0 && l > 0) form.elements.amount.value = num(Math.round(l * 100 * pr));
     const p = stockPrice(t);
     $('#stockHint', form).innerHTML = p ? `Harga ${esc(t)} terakhir ${rp(p)}/lembar${l ? ` → ${num(l)} lot ≈ ${rp(l * 100 * p)}` : ''}` : '';
   };
@@ -874,23 +936,31 @@ function openActions() {
 function formFolder(f) {
   const used = new Set(S.folders.filter((x) => x !== f).map((x) => x.color));
   const hasData = f && ((f.balance || 0) !== 0 || (f.grams || 0) > 0 || holdingsList(f).length);
-  openSheet(f ? 'Ubah folder' : 'Folder baru', `
+  const form = openSheet(f ? 'Ubah folder' : 'Folder baru', `
     <label>Nama folder<input name="name" value="${esc(f?.name || '')}" required maxlength="40" placeholder="mis. Tabungan Liburan" ${f ? '' : 'autofocus'}></label>
     <label>Emoji<input name="emoji" value="${esc(f?.emoji || '📁')}" maxlength="4" class="emoji-in"></label>
     ${f ? `<div class="kv"><span>Jenis</span><b>${KIND[f.kind]}</b></div>` : chips('kind', [{ val: 'cash', label: '💵 Uang' }, { val: 'gold', label: '🪙 Emas' }, { val: 'stock', label: '📈 Saham' }], 'cash', { label: 'Jenis' })}
+    ${chips('group', GROUPS.map((g) => ({ val: g.id, label: `${g.emoji} ${g.name}` })), f ? groupOf(f) : 'tabungan', { label: 'Masuk grup' })}
     ${f ? `<label class="check"><input type="checkbox" name="archived" ${f.archived ? 'checked' : ''}> Arsipkan (sembunyikan dari beranda)</label>${hasData && !f.archived ? '<p class="small muted">Folder ini masih punya saldo. Pindahkan dulu saldonya sebelum diarsipkan agar total aset tetap benar.</p>' : ''}` : ''}`,
   (form) => {
     const name = form.elements.name.value.trim();
     if (!name) fail('Isi nama folder.');
     const emoji = form.elements.emoji.value.trim() || '📁';
     if (f) {
-      updateDoc(doc(foldersCol, f.id), { name, emoji, archived: form.elements.archived.checked }).catch((e) => toast(e.message, true));
+      updateDoc(doc(foldersCol, f.id), { name, emoji, group: val(form, 'group') || groupOf(f), archived: form.elements.archived.checked }).catch((e) => toast(e.message, true));
     } else {
       let color = 0; while (used.has(color) && color < 64) color++;
       const order = Math.max(-1, ...S.folders.map((x) => x.order ?? 0)) + 1;
-      setDoc(doc(foldersCol), { name, emoji, kind: val(form, 'kind') || 'cash', order, color, archived: false, balance: 0, grams: 0, goldCost: 0, holdings: {}, createdAt: serverTimestamp() }).catch((e) => toast(e.message, true));
+      setDoc(doc(foldersCol), { name, emoji, kind: val(form, 'kind') || 'cash', group: val(form, 'group') || 'tabungan', order, color, archived: false, balance: 0, grams: 0, goldCost: 0, holdings: {}, createdAt: serverTimestamp() }).catch((e) => toast(e.message, true));
     }
     toast(f ? 'Folder disimpan' : 'Folder dibuat');
+  });
+  // Emas/Saham otomatis masuk grup Aset
+  form.addEventListener('chip', (e) => {
+    if (e.detail !== 'kind') return;
+    const k = val(form, 'kind');
+    const target = k === 'cash' ? 'tabungan' : 'aset';
+    $$('.chips[data-name=group] .chip', form).forEach((c) => c.classList.toggle('on', c.dataset.val === target));
   });
 }
 
@@ -966,6 +1036,11 @@ const ACTIONS = {
     if (n && n.trim()) { await updateProfile(auth.currentUser, { displayName: n.trim() }); S.user = auth.currentUser; render(); }
   },
   view: (el) => { S.view = el.dataset.view; closeSheet(); render(); window.scrollTo(0, 0); },
+  toggleGroup: (el) => {
+    S.open[el.dataset.id] = !S.open[el.dataset.id];
+    localStorage.setItem('aein_open', JSON.stringify(S.open));
+    render();
+  },
   openFolder: (el) => { S.view = 'folder'; S.folderId = el.dataset.id; render(); window.scrollTo(0, 0); },
   month: (el) => { const m = monthAdd(S.month, +el.dataset.d); if (m <= curMonth()) { S.month = m; subTx(); render(); } },
   fab: () => openActions(),

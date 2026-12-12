@@ -3,11 +3,11 @@
 Aplikasi keuangan bulanan berbasis web (PWA). Ringan, dipasang ke Home Screen iPhone, dan tersinkron *realtime* antar dua HP.
 
 **Fitur**
-- Folder keuangan: **Uang** (operasional, darurat, tabungan, dll), **Emas**, dan **Saham**. Folder bisa ditambah, diubah, diurutkan, dan diarsipkan.
+- Beranda ringkas: **Total aset** + 3 grup yang bisa dibuka-tutup: **Operasional** (Uang Bulanan), **Tabungan** (Dana Darurat, Rumah AN Sherina, Pajak Mobil n Motor), **Aset** (Emas, Saham). Folder bisa ditambah, diubah, dipindah grup, dan diarsipkan.
 - Catat **pengeluaran** (dengan kategori), **pemasukan/gaji** (bisa langsung dibagi ke beberapa folder), dan **pindah saldo** antar folder.
 - Saldo **terbawa otomatis** ke bulan berikutnya.
 - **Emas:** catat gram, nilainya dihitung dari harga emas terkini. Bisa ditambah selisih % untuk harga Antam, atau diisi harga manual.
-- **Saham:** catat kode dan jumlah lot, nilainya dihitung dari harga IDX hari ini, lengkap dengan untung/rugi.
+- **Saham:** catat kode, jumlah lot, dan harga rata-rata per lembar (mis. 66,54), nilainya dihitung dari harga IDX hari ini, lengkap dengan untung/rugi.
 - **Grafik:** komposisi aset, pengeluaran per kategori, pemasukan vs pengeluaran 6 bulan, dan siapa yang belanja.
 - **Offline:** tetap bisa mencatat tanpa sinyal. Data otomatis tersinkron saat online lagi.
 - Login dengan akun masing-masing. Setiap transaksi mencatat siapa yang menginput.

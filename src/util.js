@@ -71,3 +71,13 @@ export const timeAgo = (ts) => {
   if (s < 86400) return `${Math.round(s / 3600)} jam lalu`;
   return `${Math.round(s / 86400)} hari lalu`;
 };
+
+// Harga per lembar: "66,54" / "66.54" -> 66.54 ; "9.500" / "9500" -> 9500
+export function parsePrice(s) {
+  let v = String(s || '').trim().replace(/\s|rp/gi, '');
+  if (!v) return 0;
+  if (v.includes(',')) v = v.replace(/\./g, '').replace(',', '.');
+  else if (!/^\d+\.\d{1,2}$/.test(v)) v = v.replace(/\./g, '');
+  const n = parseFloat(v);
+  return isFinite(n) ? n : 0;
+}

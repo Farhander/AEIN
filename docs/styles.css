@@ -268,3 +268,24 @@ svg.cols .tick { fill: var(--ink2); font-size: 11px; font-variant-numeric: tabul
 .chips.grid .chip { border-radius: 14px; flex-direction: column; align-items: flex-start; gap: 1px; padding: 8px 12px; text-align: left; min-width: 0; }
 .chips.grid .chip .cn { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
 .chips.grid .chip small { font-size: 12px; }
+
+/* Grup dropdown di beranda */
+.group { padding: 0; overflow: hidden; }
+.ghead { display: flex; align-items: center; gap: 12px; width: 100%; padding: 16px; text-align: left; }
+.ghead:active { background: var(--chip); }
+.gdot { width: 6px; align-self: stretch; border-radius: 3px; flex: none; }
+.gname { font-weight: 700; font-size: 16.5px; }
+.chev { font-size: 22px; color: var(--ink2); transition: transform .2s; width: 14px; text-align: center; }
+.group.open .chev { transform: rotate(90deg); }
+.gbody { border-top: 1px solid var(--line); padding: 4px 0; }
+.frow { display: flex; align-items: center; gap: 10px; width: 100%; padding: 11px 16px 11px 34px; text-align: left; }
+.frow:active { background: var(--chip); }
+.frow .femoji { font-size: 19px; }
+.frow .fname { font-weight: 500; font-size: 15px; }
+.frow .fval { font-weight: 600; font-size: 15px; }
+.pad { padding: 8px 16px; }
+.hero-sub .up { color: var(--up); } .hero-sub .down { color: var(--down); }
+.hero-mini { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; border-top: 1px solid var(--line); margin-top: 10px; padding-top: 12px; }
+.hero-mini div { display: flex; flex-direction: column; min-width: 0; }
+.hero-mini span { font-size: 12.5px; color: var(--ink2); }
+.hero-mini b { font-size: 16px; font-weight: 700; overflow-wrap: anywhere; }
