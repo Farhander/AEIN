@@ -289,3 +289,11 @@ svg.cols .tick { fill: var(--ink2); font-size: 11px; font-variant-numeric: tabul
 .hero-mini div { display: flex; flex-direction: column; min-width: 0; }
 .hero-mini span { font-size: 12.5px; color: var(--ink2); }
 .hero-mini b { font-size: 16px; font-weight: 700; overflow-wrap: anywhere; }
+
+.live { margin-top: 10px; }
+.live:empty { display: none; }
+.live .live-row { display: flex; justify-content: space-between; gap: 10px; background: var(--accent-soft); padding: 8px 12px; font-size: 14px; }
+.live .live-row:first-child { border-radius: 12px 12px 0 0; }
+.live .live-row:last-child { border-radius: 0 0 12px 12px; }
+.live .live-row:only-child { border-radius: 12px; }
+.live .live-row.big b { font-size: 18px; color: var(--accent); }

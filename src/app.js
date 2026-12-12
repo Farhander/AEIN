@@ -587,8 +587,8 @@ function viewFolder() {
     const hs = holdingsList(f);
     const rows = hs.map((h) => {
       const p = stockPrice(h.ticker), val = p ? h.lots * 100 * p : 0, d = val - h.cost;
-      return `<div class="hold"><div><b>${esc(h.ticker)}</b><div class="muted small">${num(h.lots)} lot · modal ${rp(h.cost)}</div></div>
-        <div class="r"><b>${p ? rp(val) : '—'}</b><div class="small ${d >= 0 ? 'up' : 'down'}">${p ? `@${num(p)} · ${pct(h.cost ? (d / h.cost) * 100 : 0)}` : 'harga belum ada'}</div></div></div>`;
+      return `<div class="hold"><div><b>${esc(h.ticker)}</b><div class="muted small">${num(h.lots)} lot${h.cost ? ` · modal ${rp(h.cost)}` : ''}</div></div>
+        <div class="r"><b>${p ? rp(val) : '—'}</b><div class="small ${d >= 0 ? 'up' : 'down'}">${p ? `@${num(p)}${h.cost ? ` · ${pct((d / h.cost) * 100)}` : ''}` : 'harga belum ada'}</div></div></div>`;
     }).join('');
     const st = S.stocks;
     body = `<section class="card">${rows || '<p class="muted">Belum ada saham. Tekan "Beli saham" untuk mencatat.</p>'}
@@ -880,9 +880,9 @@ function formStock(old, preset = {}) {
       <label>Jumlah lot<input name="lots" inputmode="numeric" value="${old?.lots || ''}" placeholder="0"></label>
       <label>${sell ? 'Harga jual' : 'Harga rata-rata'}/lembar<input name="price" inputmode="decimal" autocomplete="off" placeholder="mis. 66,54"></label>
     </div>
-    <div class="small muted">1 lot = 100 lembar. Isi harga per lembar, total dihitung otomatis.</div>
-    ${moneyInput('amount', old?.amount, { label: sell ? 'Uang diterima (setelah fee)' : 'Total modal (termasuk fee)' })}
-    <div class="hint" id="stockHint"></div>
+    <div class="small muted">1 lot = 100 lembar. Harga rata-rata boleh dikosongkan.</div>
+    <div class="live" id="stockHint"></div>
+    ${moneyInput('amount', old?.amount, { label: sell ? 'Uang diterima (setelah fee)' : 'Total modal (opsional, untuk hitung untung/rugi)' })}
     ${chips(sell ? 'toId' : 'fromId', srcOpts, src, { label: sell ? 'Uangnya masuk ke' : 'Uangnya diambil dari', grid: true })}
     ${dateNote(old)}`, (form) => {
     const folderId = val(form, 'folderId');
@@ -891,7 +891,7 @@ function formStock(old, preset = {}) {
     const lots = parseInt(form.elements.lots.value.replace(/\D/g, ''), 10) || 0;
     if (lots <= 0) fail('Isi jumlah lot.');
     const amount = parseMoney(val(form, 'amount'));
-    if (amount <= 0) fail('Isi jumlah uang.');
+    if (sell && amount <= 0) fail('Isi uang yang diterima.');
     const base = { folderId, ticker, lots, amount, note: val(form, 'note').trim(), date: val(form, 'date') || todayStr() };
     if (sell) {
       const st = stateWithout(folderById(folderId), old, ticker);
@@ -910,9 +910,32 @@ function formStock(old, preset = {}) {
     const pr = parsePrice(form.elements.price.value);
     if (e && (e.target.name === 'price' || e.target.name === 'lots') && pr > 0 && l > 0) form.elements.amount.value = num(Math.round(l * 100 * pr));
     const p = stockPrice(t);
-    $('#stockHint', form).innerHTML = p ? `Harga ${esc(t)} terakhir ${rp(p)}/lembar${l ? ` → ${num(l)} lot ≈ ${rp(l * 100 * p)}` : ''}` : '';
+    const box = $('#stockHint', form);
+    if (!/^[A-Z0-9]{2,6}$/.test(t)) { box.innerHTML = ''; return; }
+    if (p) {
+      box.innerHTML = `<div class="live-row"><span>Harga ${esc(t)} sekarang</span><b>${rp(p)}/lembar</b></div>${l ? `<div class="live-row big"><span>Nilai ${num(l)} lot</span><b>${rp(l * 100 * p)}</b></div>` : ''}`;
+    } else if (!S.settings.stockApiUrl) {
+      box.innerHTML = `<div class="small muted">Nilai otomatis muncul setelah sumber harga saham dipasang (menu Atur → Harga saham).</div>`;
+    } else {
+      box.innerHTML = `<div class="small muted">${lookupBusy === t ? `Mencari harga ${esc(t)}…` : `Harga ${esc(t)} belum ditemukan.`}</div>`;
+    }
   };
-  form.addEventListener('input', hint);
+  // Cari harga saham begitu kode selesai diketik
+  let lookupT, lookupBusy = '';
+  const lookup = () => {
+    clearTimeout(lookupT);
+    const t = form.elements.ticker.value.trim().toUpperCase();
+    if (!/^[A-Z0-9]{4}$/.test(t) || stockPrice(t) || !S.settings.stockApiUrl || !navigator.onLine) return;
+    lookupT = setTimeout(async () => {
+      lookupBusy = t; hint();
+      const st = await fetchStocks([t], { scriptUrl: S.settings.stockApiUrl });
+      lookupBusy = '';
+      if (st) S.stocks = st;
+      hint();
+    }, 500);
+  };
+  form.addEventListener('input', (e) => { hint(e); if (e.target.name === 'ticker') lookup(); });
+  if (form.elements.ticker.value) lookup();
   form.addEventListener('chip', (e) => {
     if (e.detail === 'mode' && val(form, 'mode') !== mode) { closeSheet(); setTimeout(() => formStock(old, { ...preset, mode: val(form, 'mode'), folder: val(form, 'folderId'), ticker: form.elements.ticker.value }), 230); }
   });

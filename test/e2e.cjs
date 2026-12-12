@@ -17,7 +17,7 @@ async function newPhone(browser, name) {
   await ctx.route(/script\.google\.com/, (r) => {
     const u = new URL(r.request().url());
     const t = (u.searchParams.get('tickers') || '').split(',').filter(Boolean);
-    const px = { BBCA: 9500, TLKM: 3100 };
+    const px = { BBCA: 9500, TLKM: 3100, TRUE: 27, ELPI: 422 };
     r.fulfill({ json: { ok: true, prices: Object.fromEntries(t.map((x) => [x, px[x] || 1000])) }, headers: { 'access-control-allow-origin': '*' } });
   });
   const page = await ctx.newPage();
@@ -260,11 +260,24 @@ const shot = (p, n) => p.page.screenshot({ path: `${SHOTS}/${n}.png` });
   await openForm(A, 'stock');
   await A.page.fill('#sheet [name=ticker]', 'TRUE');
   await A.page.fill('#sheet [name=lots]', '713');
+  await A.page.waitForFunction(() => document.querySelector('#stockHint')?.textContent.includes('Rp 1.925.100'), null, { timeout: 8000 });
+  await shot(A, '14-saham-nilai-langsung');
+  console.log('✔ Ketik TRUE + 713 lot → nilai langsung tampil Rp 1.925.100');
   await A.page.fill('#sheet [name=price]', '66,54');
   assert.equal(await A.page.inputValue('#sheet [name=amount]'), '4.744.302', 'TRUE 713 lot @66,54');
   await A.page.click('#sheet .ph [data-act=closeSheet]');
   await sleep(300);
   console.log('✔ Harga rata-rata desimal (713 lot × 66,54 = Rp 4.744.302)');
+
+  await openForm(A, 'stock');
+  await A.page.fill('#sheet [name=ticker]', 'ELPI');
+  await A.page.fill('#sheet [name=lots]', '119');
+  await A.page.waitForFunction(() => document.querySelector('#stockHint')?.textContent.includes('Rp 5.021.800'), null, { timeout: 8000 });
+  await chip(A, 'fromId', '');
+  await submit(A);
+  await nav(A, 'home');
+  await waitVal(A, 'Saham', 'Rp 11.271.800', 12000);
+  console.log('✔ Simpan ELPI 119 lot tanpa modal → nilai folder Saham bertambah Rp 5.021.800');
 
   // Screenshot utama
   await nav(A, 'home');
