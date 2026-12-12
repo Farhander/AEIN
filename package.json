@@ -1,0 +1,20 @@
+{
+  "name": "aein",
+  "version": "1.0.0",
+  "description": "AEIN - keuangan bulanan Ateng & Sherina (PWA)",
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node test/e2e.cjs"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "esbuild": "^0.28.2",
+    "firebase": "^13.5.0"
+  },
+  "devDependencies": {
+    "firebase-tools": "^15.39.0"
+  },
+  "private": true
+}

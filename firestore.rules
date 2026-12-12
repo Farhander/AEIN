@@ -1,0 +1,18 @@
+rules_version = '2';
+// Aturan keamanan AEIN: hanya 2 email di bawah ini yang bisa membaca/menulis data.
+// GANTI kedua email ini dengan email kamu dan pasanganmu (huruf kecil semua).
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isMember() {
+      return request.auth != null
+        && request.auth.token.email != null
+        && request.auth.token.email.lower() in [
+          'email.ateng@gmail.com',
+          'email.sherina@gmail.com'
+        ];
+    }
+    match /households/{rest=**} {
+      allow read, write: if isMember();
+    }
+  }
+}
