@@ -144,7 +144,7 @@ const shot = (p, n) => p.page.screenshot({ path: `${SHOTS}/${n}.png` });
   const ids = await A.page.$$eval('#sheet .inc-rows input', (els) => els.map((e) => e.name));
   await A.page.fill(`#sheet [name=${ids[0]}]`, '5000000');
   await A.page.fill(`#sheet [name=${ids[1]}]`, '3000000');
-  await A.page.fill(`#sheet [name=${ids[5]}]`, '6000000');
+  await A.page.fill(`#sheet [name=${ids[2]}]`, '6000000');
   assert.equal(await A.page.innerText('#incTotal'), 'Rp 14.000.000');
   await shot(A, '04-form-gaji');
   await submit(A);
@@ -174,7 +174,7 @@ const shot = (p, n) => p.page.screenshot({ path: `${SHOTS}/${n}.png` });
   await waitVal(B, 'Emas', 'Rp 5.626.381');
   console.log('✔ Beli emas 2,5 g → nilai mengikuti harga terkini (Rp 5.626.381)');
 
-  // Saham: set URL Apps Script, beli BBCA 5 lot dari uang di folder saham (6jt)
+  // Saham: set URL Apps Script, tambah BBCA 5 lot (cukup kode + lot, tanpa sumber uang)
   await nav(A, 'settings');
   await A.page.fill('[name=stockApiUrl]', SCRIPT);
   await A.page.click('[data-form-settings=stock] button[type=submit]');
@@ -184,13 +184,14 @@ const shot = (p, n) => p.page.screenshot({ path: `${SHOTS}/${n}.png` });
   await A.page.fill('#sheet [name=ticker]', 'bbca');
   await A.page.fill('#sheet [name=lots]', '5');
   await A.page.fill('#sheet [name=price]', '9.000');
-  assert.equal(await A.page.inputValue('#sheet [name=amount]'), '4.500.000', 'total dari harga/lembar');
-  await chipByText(A, 'fromId', 'Saham');
+  await A.page.waitForFunction(() => document.querySelector('#stockHint')?.textContent.includes('Modal Rp 4.500.000'), null, { timeout: 8000 });
+  assert.equal(await A.page.$('#sheet [name=amount]'), null, 'tidak ada kolom uang');
+  assert.equal(await A.page.$('#sheet .chips[data-name=fromId]'), null, 'tidak ada pilihan sumber uang');
   await submit(A);
-  // nilai = sisa tunai 1,5jt + 5 lot × 100 × 9500 = 4.750.000 → 6.250.000
-  await waitVal(A, 'Saham', 'Rp 6.250.000', 12000);
-  await waitVal(B, 'Saham', 'Rp 6.250.000', 12000);
-  console.log('✔ Beli BBCA 5 lot → nilai hari ini (5 lot × 100 × 9.500) + sisa tunai');
+  await waitVal(A, 'Saham', 'Rp 4.750.000', 12000);
+  await waitVal(B, 'Saham', 'Rp 4.750.000', 12000);
+  assert.equal(await folderVal(A, 'Uang Bulanan'), 'Rp 5.300.000', 'saldo uang lain tidak terpotong');
+  console.log('✔ Tambah BBCA 5 lot → nilai 5 × 100 × 9.500 = Rp 4.750.000, tidak memotong uang folder lain');
 
   // Beberapa pengeluaran lagi untuk grafik
   for (const [amt, cat, who] of [['75000', 'Makan & Minum', A], ['150000', 'Transportasi', B], ['320000', 'Tagihan & Listrik', A], ['45000', 'Makan & Minum', B]]) {
@@ -271,7 +272,7 @@ const shot = (p, n) => p.page.screenshot({ path: `${SHOTS}/${n}.png` });
   await nav(A, 'home');
   await sleep(400);
   assert.equal(await groupVal(A, 'operasional'), await folderVal(A, 'Uang Bulanan'));
-  assert.equal(await groupVal(A, 'aset'), 'Rp 9.625.828');
+  assert.equal(await groupVal(A, 'aset'), 'Rp 8.125.828');
   console.log('✔ Total per grup benar (Aset = emas + saham)');
   // Saham dengan harga rata-rata desimal (seperti TRUE @66,54)
   await openForm(A, 'stock');
@@ -281,7 +282,9 @@ const shot = (p, n) => p.page.screenshot({ path: `${SHOTS}/${n}.png` });
   await shot(A, '14-saham-nilai-langsung');
   console.log('✔ Ketik TRUE + 713 lot → nilai langsung tampil Rp 1.925.100');
   await A.page.fill('#sheet [name=price]', '66,54');
-  assert.equal(await A.page.inputValue('#sheet [name=amount]'), '4.744.302', 'TRUE 713 lot @66,54');
+  await A.page.waitForFunction(() => document.querySelector('#stockHint')?.textContent.includes('Modal Rp 4.744.302'), null, { timeout: 4000 });
+  assert.ok((await A.page.innerText('#stockHint')).includes('−Rp 2.819.202'), 'untung/rugi TRUE');
+  await shot(A, '16-saham-untung-rugi');
   await A.page.click('#sheet .ph [data-act=closeSheet]');
   await sleep(300);
   console.log('✔ Harga rata-rata desimal (713 lot × 66,54 = Rp 4.744.302)');
@@ -290,11 +293,28 @@ const shot = (p, n) => p.page.screenshot({ path: `${SHOTS}/${n}.png` });
   await A.page.fill('#sheet [name=ticker]', 'ELPI');
   await A.page.fill('#sheet [name=lots]', '119');
   await A.page.waitForFunction(() => document.querySelector('#stockHint')?.textContent.includes('Rp 5.021.800'), null, { timeout: 8000 });
-  await chip(A, 'fromId', '');
   await submit(A);
   await nav(A, 'home');
-  await waitVal(A, 'Saham', 'Rp 11.271.800', 12000);
+  await waitVal(A, 'Saham', 'Rp 9.771.800', 12000);
   console.log('✔ Simpan ELPI 119 lot tanpa modal → nilai folder Saham bertambah Rp 5.021.800');
+
+  // Kurangi ELPI 19 lot lewat halaman folder Saham (ketuk baris ELPI → ganti ke Kurangi)
+  await A.page.locator('.frow', { hasText: 'Saham' }).click();
+  await A.page.click('button.hold:has-text("ELPI")');
+  await A.page.waitForSelector('#sheet.open');
+  await sleep(300);
+  assert.equal(await A.page.inputValue('#sheet [name=ticker]'), 'ELPI', 'kode terisi dari baris yang diketuk');
+  await chip(A, 'mode', 'sell');
+  await sleep(600);
+  await A.page.waitForSelector('#sheet.open [name=lots]');
+  assert.equal(await A.page.inputValue('#sheet [name=ticker]'), 'ELPI');
+  await A.page.fill('#sheet [name=lots]', '19');
+  await submit(A);
+  await sleep(500);
+  await shot(A, '07b-folder-saham');
+  await nav(A, 'home');
+  await waitVal(B, 'Saham', 'Rp 8.970.000', 12000);
+  console.log('✔ Kurangi ELPI 19 lot → nilai Saham turun Rp 801.800 di kedua HP');
 
   // Screenshot utama
   await nav(A, 'home');

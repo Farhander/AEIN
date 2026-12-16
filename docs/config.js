@@ -12,5 +12,5 @@ window.AEIN_CONFIG = {
   },
   householdId: 'aein',
   stockApiUrl: '', // opsional; bisa juga diisi lewat menu Atur di aplikasi
-  version: '202612160656',
+  version: '202612160732',
 };

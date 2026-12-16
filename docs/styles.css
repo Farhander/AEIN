@@ -298,3 +298,6 @@ svg.cols .tick { fill: var(--ink2); font-size: 11px; font-variant-numeric: tabul
 .live .live-row:only-child { border-radius: 12px; }
 .live .live-row.big b { font-size: 18px; color: var(--accent); }
 .addchip { border-radius: 999px; padding: 8px 14px; font-size: 14px; color: var(--accent); border: 1.5px dashed var(--accent); font-weight: 600; }
+
+button.hold { width: 100%; text-align: left; align-items: center; }
+button.hold:active { background: var(--chip); }

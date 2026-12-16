@@ -507,16 +507,16 @@ function txInfo(t, fid = null) {
     case 'adjust': icon = '✏️'; title = 'Koreksi saldo'; sub.push(fname(t.folderId)); cls = amt >= 0 ? 'up' : 'down'; break;
     case 'gold_buy': icon = '🪙'; title = `Beli emas ${grams(t.grams)} g`; sub.push(t.fromId ? `dari ${fname(t.fromId)}` : 'saldo awal'); break;
     case 'gold_sell': icon = '🪙'; title = `Jual emas ${grams(t.grams)} g`; sub.push(t.toId ? `ke ${fname(t.toId)}` : 'diambil tunai'); break;
-    case 'stock_buy': icon = '📈'; title = `Beli ${t.ticker} ${num(t.lots)} lot`; sub.push(t.fromId ? `dari ${fname(t.fromId)}` : 'saldo awal'); break;
-    case 'stock_sell': icon = '📉'; title = `Jual ${t.ticker} ${num(t.lots)} lot`; sub.push(t.toId ? `ke ${fname(t.toId)}` : 'diambil tunai'); break;
+    case 'stock_buy': icon = '📈'; title = `${t.ticker} +${num(t.lots)} lot`; sub.push(t.fromId ? `dari ${fname(t.fromId)}` : fname(t.folderId)); if (!amt) cls = 'none'; break;
+    case 'stock_sell': icon = '📉'; title = `${t.ticker} −${num(t.lots)} lot`; sub.push(t.toId ? `ke ${fname(t.toId)}` : fname(t.folderId)); if (!amt) cls = 'none'; break;
   }
   if (fid) { // tampilan dari sudut pandang satu folder
     const d = balanceDelta(t, fid);
-    if (d) { amt = d; cls = d > 0 ? 'up' : 'down'; } else if (t.type !== 'expense' && t.type !== 'income') cls = '';
+    if (d) { amt = d; cls = d > 0 ? 'up' : 'down'; } else if (cls !== 'none' && t.type !== 'expense' && t.type !== 'income') cls = '';
   }
   if (t.note) sub.push(t.note);
   sub.push(firstName(t.byName));
-  const amtStr = cls ? rpSigned(amt) : rp(amt);
+  const amtStr = cls === 'none' ? '' : cls ? rpSigned(amt) : rp(amt);
   return { icon, title, sub: sub.join(' · '), amtStr, cls };
 }
 
@@ -609,14 +609,14 @@ function viewFolder() {
     const hs = holdingsList(f);
     const rows = hs.map((h) => {
       const p = stockPrice(h.ticker), val = p ? h.lots * 100 * p : 0, d = val - h.cost;
-      return `<div class="hold"><div><b>${esc(h.ticker)}</b><div class="muted small">${num(h.lots)} lot${h.cost ? ` · modal ${rp(h.cost)}` : ''}</div></div>
-        <div class="r"><b>${p ? rp(val) : '—'}</b><div class="small ${d >= 0 ? 'up' : 'down'}">${p ? `@${num(p)}${h.cost ? ` · ${pct((d / h.cost) * 100)}` : ''}` : 'harga belum ada'}</div></div></div>`;
+      return `<button class="hold" data-act="form" data-form="stock" data-mode="buy" data-folder="${f.id}" data-ticker="${esc(h.ticker)}"><div><b>${esc(h.ticker)}</b><div class="muted small">${num(h.lots)} lot${h.cost ? ` · modal ${rp(h.cost)}` : ''}</div></div>
+        <div class="r"><b>${p ? rp(val) : '—'}</b><div class="small ${h.cost ? (d >= 0 ? 'up' : 'down') : 'muted'}">${p ? `@${num(p)}${h.cost ? ` · ${rpSigned(d)} (${pct((d / h.cost) * 100)})` : ''}` : 'harga belum ada'}</div></div></button>`;
     }).join('');
     const st = S.stocks;
-    body = `<section class="card">${rows || '<p class="muted">Belum ada saham. Tekan "Beli saham" untuk mencatat.</p>'}
+    body = `<section class="card">${rows || '<p class="muted">Belum ada saham. Tekan "Tambah saham" untuk mencatat saham yang kamu punya.</p>'}
       <div class="note">${S.settings.stockApiUrl ? (st.time ? `Harga diperbarui ${timeAgo(st.time)}${st.failed ? ' (gagal memperbarui)' : ''}` : 'Harga belum didapat.') : 'Atur sumber harga saham di menu Atur.'} <button class="link" data-act="refreshPrices">Perbarui</button></div>
     </section>
-    <div class="quick two"><button class="qbtn" data-act="form" data-form="stock" data-mode="buy" data-folder="${f.id}"><span>📈</span>Beli saham</button><button class="qbtn" data-act="form" data-form="stock" data-mode="sell" data-folder="${f.id}"><span>📉</span>Jual saham</button></div>`;
+    <div class="quick two"><button class="qbtn" data-act="form" data-form="stock" data-mode="buy" data-folder="${f.id}"><span>➕</span>Tambah saham</button><button class="qbtn" data-act="form" data-form="stock" data-mode="sell" data-folder="${f.id}"><span>➖</span>Kurangi saham</button></div>`;
   }
   const showCash = f.kind === 'cash' || (f.balance || 0) !== 0;
   return `<header class="top"><button class="icon-btn" data-act="view" data-view="home" aria-label="Kembali">‹</button><div class="brand sm">${esc(f.emoji || '')} ${esc(f.name)}</div><button class="icon-btn" data-act="editFolder" data-id="${f.id}" aria-label="Ubah folder">⋯</button></header>
@@ -626,9 +626,9 @@ function viewFolder() {
   ${f.kind === 'cash' ? `<div class="quick">
     <button class="qbtn" data-act="form" data-form="expense" data-folder="${f.id}"><span>➖</span>Pengeluaran</button>
     <button class="qbtn" data-act="form" data-form="transfer" data-folder="${f.id}"><span>🔁</span>Pindah</button>
-    <button class="qbtn" data-act="form" data-form="adjust" data-folder="${f.id}"><span>✏️</span>Koreksi</button></div>` : `<div class="quick two"><button class="qbtn" data-act="form" data-form="transfer" data-folder="${f.id}"><span>🔁</span>Pindah uang</button><button class="qbtn" data-act="form" data-form="adjust" data-folder="${f.id}"><span>✏️</span>Koreksi tunai</button></div>`}
+    <button class="qbtn" data-act="form" data-form="adjust" data-folder="${f.id}"><span>✏️</span>Koreksi</button></div>` : f.kind === 'stock' && !(f.balance || 0) ? '' : `<div class="quick two"><button class="qbtn" data-act="form" data-form="transfer" data-folder="${f.id}"><span>🔁</span>Pindah uang</button><button class="qbtn" data-act="form" data-form="adjust" data-folder="${f.id}"><span>✏️</span>Koreksi tunai</button></div>`}
   ${monthNav()}
-  <div class="stats"><div class="stat card"><div class="label">Masuk</div><div class="v up">${rp(stats.in)}</div></div><div class="stat card"><div class="label">Keluar</div><div class="v down">${rp(stats.out)}</div></div></div>
+  ${f.kind === 'stock' && !(f.balance || 0) ? '' : `<div class="stats"><div class="stat card"><div class="label">Masuk</div><div class="v up">${rp(stats.in)}</div></div><div class="stat card"><div class="label">Keluar</div><div class="v down">${rp(stats.out)}</div></div></div>`}
   ${txList(list, f.id)}`;
 }
 
@@ -898,51 +898,51 @@ function formStock(old, preset = {}) {
   const fid = old?.folderId || preset.folder || stocksF[0].id;
   const sell = mode === 'sell';
   const owned = holdingsList(folderById(fid));
-  const srcOpts = [{ val: '', label: sell ? 'Tidak ke folder' : 'Saldo awal / dana luar' }, ...folderOpts(activeFolders())];
-  const src = old ? (sell ? old.toId : old.fromId) || '' : sell || (folderById(fid)?.balance || 0) > 0 ? fid : '';
-  const form = openSheet(old ? `Ubah ${sell ? 'jual' : 'beli'} saham` : sell ? 'Jual saham' : 'Beli saham', `
-    ${chips('mode', [{ val: 'buy', label: 'Beli' }, { val: 'sell', label: 'Jual' }], mode)}
+  // Harga rata-rata lama (untuk edit) = modal / (lot × 100)
+  const oldPrice = old && !sell && old.amount && old.lots ? Math.round((old.amount / (old.lots * 100)) * 100) / 100 : '';
+  const form = openSheet(old ? `Ubah saham` : sell ? 'Kurangi saham' : 'Tambah saham', `
+    ${chips('mode', [{ val: 'buy', label: '➕ Tambah' }, { val: 'sell', label: '➖ Kurangi / jual' }], mode)}
     ${stocksF.length > 1 ? chips('folderId', folderOpts(stocksF, false), fid, { label: 'Folder saham', grid: true }) : `<input type="hidden" name="folderId" value="${fid}">`}
-    <label>Kode saham<input name="ticker" value="${esc(old?.ticker || preset.ticker || '')}" placeholder="mis. BBCA" autocapitalize="characters" autocomplete="off" maxlength="6" ${old ? '' : 'autofocus'}></label>
+    <label>Kode saham<input name="ticker" value="${esc(old?.ticker || preset.ticker || '')}" placeholder="mis. BBCA" autocapitalize="characters" autocomplete="off" maxlength="6" ${old || preset.ticker ? '' : 'autofocus'}></label>
     ${owned.length ? `<div class="chips small" id="ownedChips">${owned.map((h) => `<button type="button" class="chip" data-act="pickTicker" data-val="${h.ticker}">${h.ticker} · ${num(h.lots)} lot</button>`).join('')}</div>` : ''}
-    <div class="two-col">
-      <label>Jumlah lot<input name="lots" inputmode="numeric" value="${old?.lots || ''}" placeholder="0"></label>
-      <label>${sell ? 'Harga jual' : 'Harga rata-rata'}/lembar<input name="price" inputmode="decimal" autocomplete="off" placeholder="mis. 66,54"></label>
+    ${sell ? `<label>Jumlah lot yang dikurangi<input name="lots" inputmode="numeric" value="${old?.lots || ''}" placeholder="0" ${preset.ticker ? 'autofocus' : ''}></label>`
+      : `<div class="two-col">
+      <label>Jumlah lot<input name="lots" inputmode="numeric" value="${old?.lots || ''}" placeholder="0" ${preset.ticker ? 'autofocus' : ''}></label>
+      <label>Harga rata-rata <span class="muted">(opsional)</span><input name="price" inputmode="decimal" autocomplete="off" value="${oldPrice ? String(oldPrice).replace('.', ',') : ''}" placeholder="mis. 66,54"></label>
     </div>
-    <div class="small muted">1 lot = 100 lembar. Harga rata-rata boleh dikosongkan.</div>
+    <div class="small muted">1 lot = 100 lembar. Isi harga rata-rata kalau mau melihat untung/rugi.</div>`}
     <div class="live" id="stockHint"></div>
-    ${moneyInput('amount', old?.amount, { label: sell ? 'Uang diterima (setelah fee)' : 'Total modal (opsional, untuk hitung untung/rugi)' })}
-    ${chips(sell ? 'toId' : 'fromId', srcOpts, src, { label: sell ? 'Uangnya masuk ke' : 'Uangnya diambil dari', grid: true })}
     ${dateNote(old)}`, (form) => {
     const folderId = val(form, 'folderId');
     const ticker = form.elements.ticker.value.trim().toUpperCase();
     if (!/^[A-Z0-9]{2,6}$/.test(ticker)) fail('Kode saham tidak valid (contoh: BBCA).');
     const lots = parseInt(form.elements.lots.value.replace(/\D/g, ''), 10) || 0;
     if (lots <= 0) fail('Isi jumlah lot.');
-    const amount = parseMoney(val(form, 'amount'));
-    if (sell && amount <= 0) fail('Isi uang yang diterima.');
-    const base = { folderId, ticker, lots, amount, note: val(form, 'note').trim(), date: val(form, 'date') || todayStr() };
+    const base = { folderId, ticker, lots, note: val(form, 'note').trim(), date: val(form, 'date') || todayStr() };
     if (sell) {
       const st = stateWithout(folderById(folderId), old, ticker);
       if (lots > st.lots) fail(`Lot ${ticker} tidak cukup (punya ${num(st.lots)} lot).`);
       const cost = st.lots ? Math.round((st.cost / st.lots) * lots) : 0;
-      commitTx([{ ...base, type: 'stock_sell', cost, toId: val(form, 'toId') || undefined }], old);
+      // transaksi lama yang mencatat uang tetap dipertahankan saat diubah
+      commitTx([{ ...base, type: 'stock_sell', cost, amount: old?.amount || 0, toId: old?.toId }], old);
     } else {
-      commitTx([{ ...base, type: 'stock_buy', fromId: val(form, 'fromId') || undefined }], old);
+      const price = parsePrice(form.elements.price.value);
+      commitTx([{ ...base, type: 'stock_buy', amount: price > 0 ? Math.round(lots * 100 * price) : 0, fromId: old?.fromId }], old);
     }
-    toast(`${ticker} ${lots} lot tercatat`);
+    toast(`${ticker} ${sell ? '−' : '+'}${num(lots)} lot tersimpan`);
     if (!stockPrice(ticker)) setTimeout(() => refreshPrices(true), 800);
   }, { extra: editButtons(old) });
   const hint = (e) => {
     const t = form.elements.ticker.value.trim().toUpperCase();
     const l = parseInt(form.elements.lots.value, 10) || 0;
-    const pr = parsePrice(form.elements.price.value);
-    if (e && (e.target.name === 'price' || e.target.name === 'lots') && pr > 0 && l > 0) form.elements.amount.value = num(Math.round(l * 100 * pr));
+    const pr = form.elements.price ? parsePrice(form.elements.price.value) : 0;
     const p = stockPrice(t);
     const box = $('#stockHint', form);
     if (!/^[A-Z0-9]{2,6}$/.test(t)) { box.innerHTML = ''; return; }
     if (p) {
-      box.innerHTML = `<div class="live-row"><span>Harga ${esc(t)} sekarang</span><b>${rp(p)}/lembar</b></div>${l ? `<div class="live-row big"><span>Nilai ${num(l)} lot</span><b>${rp(l * 100 * p)}</b></div>` : ''}`;
+      const modal = pr > 0 && l > 0 ? l * 100 * pr : 0;
+      const d = modal ? l * 100 * p - modal : 0;
+      box.innerHTML = `<div class="live-row"><span>Harga ${esc(t)} sekarang</span><b>${rp(p)}/lembar</b></div>${l ? `<div class="live-row big"><span>Nilai ${num(l)} lot</span><b>${rp(l * 100 * p)}</b></div>` : ''}${modal ? `<div class="live-row"><span>Modal ${rp(modal)}</span><b class="${d >= 0 ? 'up' : 'down'}">${rpSigned(d)} (${pct((d / modal) * 100)})</b></div>` : ''}`;
     } else if (!S.settings.stockApiUrl) {
       box.innerHTML = `<div class="small muted">Nilai otomatis muncul setelah sumber harga saham dipasang (menu Atur → Harga saham).</div>`;
     } else {
@@ -1098,7 +1098,7 @@ const ACTIONS = {
   fab: () => openActions(),
   form: (el) => {
     const fn = FORMS[el.dataset.form];
-    const preset = { folder: el.dataset.folder || (S.view === 'folder' ? S.folderId : undefined), mode: el.dataset.mode };
+    const preset = { folder: el.dataset.folder || (S.view === 'folder' ? S.folderId : undefined), mode: el.dataset.mode, ticker: el.dataset.ticker };
     if (sheetEl.classList.contains('open')) { closeSheet(); setTimeout(() => fn(null, preset), 230); } else fn(null, preset);
   },
   closeSheet: () => closeSheet(),
