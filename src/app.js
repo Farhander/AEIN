@@ -17,6 +17,7 @@ import { cachedGold, cachedStocks, fetchGold, fetchStocks, testScript } from './
 
 /* ---------------- Inisialisasi ---------------- */
 const CFG = window.AEIN_CONFIG || {};
+const APP_VERSION = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : 'dev';
 const HH = CFG.householdId || 'aein';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -765,7 +766,13 @@ function viewSettings() {
   <h3 class="sec">Data</h3>
   <div class="card"><button class="btn block" data-act="exportCsv">Unduh semua transaksi (CSV)</button>
   <p class="small muted">Tips: di iPhone, buka lewat Safari → tombol Bagikan → "Tambah ke Layar Utama".</p></div>
-  <p class="muted small center">AEIN · v${esc(CFG.version || '1')}</p>`;
+  <div class="card"><button class="btn block" data-act="forceUpdate">Perbarui aplikasi</button>
+  <p class="small muted">Biasanya pembaruan masuk otomatis. Tekan ini kalau tampilan belum berubah.</p></div>
+  <p class="muted small center">AEIN · versi ${esc(verLabel(APP_VERSION))}</p>`;
+}
+function verLabel(v) {
+  const m = /^(\d{4})(\d\d)(\d\d)(\d\d)(\d\d)$/.exec(v || '');
+  return m ? `${+m[3]}/${+m[2]}/${m[1]} ${m[4]}.${m[5]}` : v;
 }
 
 function catEditor(key, cats) {
@@ -824,6 +831,7 @@ function closeSheet() {
   sheetEl.classList.remove('open');
   document.body.classList.remove('noscroll');
   setTimeout(() => { if (!sheetEl.classList.contains('open')) { sheetEl.hidden = true; sheetEl.innerHTML = ''; } }, 220);
+  if (S.updateReady) reloadSoon();
 }
 
 const val = (form, name) => form.querySelector(`.chips[data-name="${name}"] .chip.on`)?.dataset.val ?? form.elements[name]?.value ?? '';
@@ -1216,6 +1224,7 @@ const ACTIONS = {
     if (sheetEl.classList.contains('open')) { closeSheet(); setTimeout(() => fn(null, preset), 230); } else fn(null, preset);
   },
   closeSheet: () => closeSheet(),
+  forceUpdate: () => forceUpdate(),
   txDetail: (el) => txDetail(el.dataset.id),
   editTx: (el) => {
     const t = S.txs.find((x) => x.id === el.dataset.id);
@@ -1353,6 +1362,7 @@ window.addEventListener('offline', () => { S.online = false; render(); });
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') {
     refreshPrices();
+    swReg?.update().catch(() => {});
   }
 });
 
@@ -1371,6 +1381,28 @@ onAuthStateChanged(auth, (u) => {
   render();
 });
 
+// Pembaruan otomatis: cek versi baru tiap aplikasi dibuka/kembali ke depan, lalu muat ulang sendiri
+let swReg = null;
 if ('serviceWorker' in navigator && !CFG.useEmulator) {
-  window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+  const hadController = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadController || S.updateReady) return;
+    S.updateReady = true;
+    if (!sheetEl.classList.contains('open')) reloadSoon();
+  });
+  window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').then((r) => { swReg = r; }).catch(() => {}));
+}
+function reloadSoon() {
+  toast('Memasang versi terbaru…');
+  setTimeout(() => location.reload(), 1200); // beri waktu data tersimpan dulu
+}
+async function forceUpdate() {
+  if (!navigator.onLine) return toast('Sedang offline. Coba lagi saat ada internet.', true);
+  toast('Mengambil versi terbaru…');
+  try {
+    const regs = (await navigator.serviceWorker?.getRegistrations?.()) || [];
+    await Promise.all(regs.map((r) => r.unregister()));
+    await Promise.all((await caches.keys()).map((k) => caches.delete(k)));
+  } catch (e) { console.warn(e); }
+  setTimeout(() => location.reload(), 800);
 }
