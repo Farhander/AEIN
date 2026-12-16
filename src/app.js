@@ -65,10 +65,34 @@ const OLD_DEFAULT_CATS = {
 const KIND = { cash: 'Uang', gold: 'Emas', stock: 'Saham' };
 // Grup di beranda (dropdown). Slot warna tetap per grup.
 const GROUPS = [
-  { id: 'operasional', name: 'Operasional', emoji: '💳', slot: 4 },
-  { id: 'tabungan', name: 'Tabungan', emoji: '🏦', slot: 5 },
-  { id: 'aset', name: 'Aset', emoji: '📊', slot: 6 },
+  { id: 'operasional', name: 'Operasional', emoji: '💳', icon: 'wallet', slot: 4 },
+  { id: 'tabungan', name: 'Tabungan', emoji: '🏦', icon: 'safe', slot: 5 },
+  { id: 'aset', name: 'Aset', emoji: '📊', icon: 'chart', slot: 6 },
 ];
+// Ikon garis (SVG) — tampil sama di semua HP, tidak bergantung emoji
+const ICON = {
+  out: '<path d="M7 17 17 7M9 7h8v8"/>',
+  in: '<path d="M17 7 7 17M15 17H7V9"/>',
+  swap: '<path d="M4 8h13l-3.5-3.5M20 16H7l3.5 3.5"/>',
+  edit: '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/>',
+  gold: '<path d="M3 19h18l-2.5-6h-13z"/><path d="M7.5 13 9.5 8h5l2 5"/>',
+  stock: '<path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/>',
+  stockdown: '<path d="M3 7l6 6 4-4 8 8"/><path d="M15 17h6v-6"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  minus: '<path d="M5 12h14"/>',
+  wallet: '<rect x="3" y="6" width="18" height="13" rx="3"/><path d="M3 10h18M16 14.5h2"/>',
+  safe: '<rect x="3" y="4" width="18" height="15" rx="3"/><circle cx="12" cy="11.5" r="3"/><path d="M7 19v2M17 19v2"/>',
+  chart: '<path d="M4 20V10M10 20V4M16 20v-7M21 20H3"/>',
+  receipt: '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/>',
+};
+const ic = (n) => `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true">${ICON[n] || ''}</svg>`;
+// Warna & ikon per jenis transaksi
+const TXK = {
+  expense: ['out', 't-exp'], income: ['in', 't-inc'], transfer: ['swap', 't-xfer'], adjust: ['edit', 't-adj'],
+  gold_buy: ['gold', 't-gold'], gold_sell: ['gold', 't-gold'], stock_buy: ['stock', 't-stock'], stock_sell: ['stockdown', 't-stock'],
+};
+const txIcon = (type, lg = false) => { const [i, c] = TXK[type] || ['edit', 't-adj']; return `<span class="tx-ic ${c}${lg ? ' lg' : ''}">${ic(i)}</span>`; };
+const emptyState = (msg, icon = 'receipt') => `<div class="empty card"><span class="empty-ic">${ic(icon)}</span><p>${msg}</p></div>`;
 const GROUP_NAME = Object.fromEntries(GROUPS.map((g) => [g.id, g.name]));
 const groupOf = (f) => f.group || (f.kind !== 'cash' ? 'aset' : /operasional|bulanan/i.test(f.name) ? 'operasional' : 'tabungan');
 
@@ -456,7 +480,8 @@ function folderCard(f) {
   if (f.kind === 'stock') { const h = holdingsList(f); sub = h.length ? h.map((x) => `${x.ticker} ${num(x.lots)} lot`).join(' · ') : 'Belum ada saham'; }
   if (f.kind === 'cash') {
     const out = monthTx().filter((t) => t.type === 'expense' && t.folderId === f.id).reduce((s, t) => s + t.amount, 0);
-    sub = out ? `Keluar ${monthShort(S.month)}: ${rp(out)}` : 'Uang';
+    const inn = monthTx().reduce((s, t) => s + Math.max(0, balanceDelta(t, f.id)), 0);
+    sub = out ? `Keluar ${monthShort(S.month)}: ${rp(out)}` : inn ? `Masuk ${monthShort(S.month)}: ${rp(inn)}` : '';
   }
   let pl = '';
   if (f.kind !== 'cash') {
@@ -468,7 +493,7 @@ function folderCard(f) {
   }
   return `<button class="frow" data-act="openFolder" data-id="${f.id}">
     <span class="femoji">${esc(f.emoji || '📁')}</span>
-    <span class="fbody"><span class="fname">${esc(f.name)}</span><span class="fsub">${esc(sub)}</span></span>
+    <span class="fbody"><span class="fname">${esc(f.name)}</span>${sub ? `<span class="fsub">${esc(sub)}</span>` : ''}</span>
     <span class="fval"><span class="${v < 0 ? 'neg' : ''}">${rp(v)}</span>${pl}</span>
   </button>`;
 }
@@ -490,10 +515,19 @@ function viewHome() {
   const recent = sortTx(monthTx()).slice(0, 5);
   const groups = groupTotals(fs).map((g) => {
     const open = !!S.open[g.id];
-    let sub = `${g.list.length} folder`;
+    let sub = `${g.list.length} folder`, meter = '';
     if (g.id === 'operasional') {
       const out = monthTx().filter((t) => t.type === 'expense' && g.list.some((f) => f.id === t.folderId)).reduce((a, t) => a + t.amount, 0);
       if (out) sub = `Keluar ${monthShort(S.month)}: ${rp(out)}`;
+      // Meter: terpakai bulan ini dibanding (terpakai + sisa saldo sekarang)
+      const left = Math.max(0, g.value), base = out + left;
+      if (out && base > 0 && S.month === curMonth()) {
+        const p = Math.min(100, (out / base) * 100);
+        meter = `<div class="meter ${p >= 85 ? 'hot' : ''}" role="img" aria-label="Terpakai ${Math.round(p)}%">
+          <div class="mt-track"><div class="mt-fill" style="width:${p.toFixed(1)}%"></div></div>
+          <div class="mt-txt"><span>Keluar <b>${rp(out)}</b> · ${Math.round(p)}%</span><span>Sisa <b>${rp(left)}</b></span></div></div>`;
+        sub = `${g.list.length} folder · bulan ini`;
+      }
     }
     let pl = '';
     if (g.invested > 0 && g.holdVal) {
@@ -502,25 +536,34 @@ function viewHome() {
     }
     return `<section class="group card ${open ? 'open' : ''}">
       <button class="ghead" data-act="toggleGroup" data-id="${g.id}" aria-expanded="${open}">
-        <span class="gdot" style="background:${slotVar(g.slot)}"></span>
-        <span class="fbody"><span class="gname">${g.emoji} ${g.name}</span><span class="fsub">${esc(sub)}</span></span>
+        <span class="gicon" style="--c:${slotVar(g.slot)}">${ic(g.icon)}</span>
+        <span class="fbody"><span class="gname">${g.name}</span><span class="fsub">${esc(sub)}</span></span>
         <span class="fval"><span class="${g.value < 0 ? 'neg' : ''}">${rp(g.value)}</span>${pl}</span>
         <span class="chev" aria-hidden="true">›</span>
       </button>
+      ${meter}
       ${open ? `<div class="gbody">${g.list.map(folderCard).join('') || '<p class="muted small pad">Belum ada folder di grup ini. Tambah lewat menu Atur.</p>'}</div>` : ''}
     </section>`;
   }).join('');
   return `
-  <header class="top"><div><div class="hello">Hai, ${esc(firstName(myName()))} 👋</div><div class="brand">AEIN</div></div></header>
-  <section class="hero card">
-    <div class="label">Total aset</div>
+  <header class="top"><div><div class="hello">Hai, ${esc(firstName(myName()))} 👋</div><div class="brand">AEIN</div></div>${avatar()}</header>
+  <section class="hero card brandy">
+    <div class="label">Total aset kita</div>
     <div class="hero-num">${rp(total)}</div>
-    <div class="hero-mini"><div><span>Masuk ${monthShort(S.month)}</span><b class="up">${rp(inc)}</b></div><div><span>Keluar ${monthShort(S.month)}</span><b class="down">${rp(exp)}</b></div></div>
+    <div class="hero-mini">
+      <div><i>${ic('in')}</i><span>Masuk ${monthShort(S.month)}</span><b>${rp(inc)}</b></div>
+      <div><i>${ic('out')}</i><span>Keluar ${monthShort(S.month)}</span><b>${rp(exp)}</b></div>
+    </div>
   </section>
   ${groups}
   <h3 class="sec">Transaksi terbaru <button class="link right" data-act="view" data-view="history">Lihat semua</button></h3>
   ${txList(recent)}
   `;
+}
+
+function avatar() {
+  const n = firstName(myName());
+  return `<button class="avatar" data-act="view" data-view="settings" aria-label="Pengaturan">${esc((n[0] || '?').toUpperCase())}</button>`;
 }
 
 function txInfo(t, fid = null) {
@@ -542,17 +585,17 @@ function txInfo(t, fid = null) {
   if (t.note) sub.push(t.note);
   sub.push(firstName(t.byName));
   const amtStr = cls === 'none' ? '' : cls ? rpSigned(amt) : rp(amt);
-  return { icon, title, sub: sub.join(' · '), amtStr, cls };
+  return { icon: txIcon(t.type), title, sub: sub.join(' · '), amtStr, cls };
 }
 
 function txList(list, fid = null) {
-  if (!list.length) return `<p class="muted empty">Belum ada transaksi.</p>`;
+  if (!list.length) return emptyState('Belum ada transaksi bulan ini.<br><small>Tekan tombol <b>+</b> di bawah untuk mencatat.</small>');
   let html = '', lastDay = '';
   for (const t of list) {
     if (t.date !== lastDay) { html += `<div class="day">${dayLabel(t.date)}</div>`; lastDay = t.date; }
     const i = txInfo(t, fid);
     html += `<button class="tx" data-act="txDetail" data-id="${t.id}">
-      <span class="tx-ic">${i.icon}</span>
+      ${i.icon}
       <span class="tx-body"><span class="tx-title">${esc(i.title)}${t._pending ? ' <span class="pend" title="Belum tersinkron">⏳</span>' : ''}</span><span class="tx-sub">${esc(i.sub)}</span></span>
       <span class="tx-amt ${i.cls}">${i.amtStr}</span></button>`;
   }
@@ -564,9 +607,13 @@ function viewHistory() {
   let list = sortTx(monthTx());
   if (filt !== 'all') list = list.filter((t) => t.folderId === filt || t.fromId === filt || t.toId === filt);
   const opts = [`<option value="all">Semua folder</option>`, ...S.folders.map((f) => `<option value="${f.id}" ${filt === f.id ? 'selected' : ''}>${esc(f.name)}${f.archived ? ' (arsip)' : ''}</option>`)];
+  let sIn = 0, sOut = 0;
+  if (filt === 'all') list.forEach((t) => { if (t.type === 'income') sIn += t.amount; else if (t.type === 'expense') sOut += t.amount; });
+  else list.forEach((t) => { const d = balanceDelta(t, filt); if (d > 0) sIn += d; else sOut -= d; });
   return `<header class="top"><div class="brand">Riwayat</div></header>
   ${monthNav()}
   <div class="filter"><select id="histFilter" aria-label="Filter folder">${opts.join('')}</select></div>
+  ${list.length ? `<div class="sumrow"><div><span class="tx-ic t-inc sm">${ic('in')}</span><div><small>Masuk</small><b class="up">${rp(sIn)}</b></div></div><div><span class="tx-ic t-exp sm">${ic('out')}</span><div><small>Keluar</small><b class="down">${rp(sOut)}</b></div></div></div>` : ''}
   ${txList(list, filt !== 'all' ? filt : null)}`;
 }
 
@@ -629,19 +676,19 @@ function viewFolder() {
       ${g.price && inv ? `<div class="kv"><span>Untung / rugi</span><b class="${cur - inv >= 0 ? 'up' : 'down'}">${rpSigned(cur - inv)} (${pct(((cur - inv) / inv) * 100)})</b></div>` : ''}
       <div class="note">${g.source ? `Sumber: ${esc(g.source)}${g.time ? ` · ${timeAgo(g.time)}` : ''}` : 'Harga belum didapat.'} <button class="link" data-act="refreshPrices">Perbarui</button></div>
     </section>
-    <div class="quick two"><button class="qbtn" data-act="form" data-form="gold" data-mode="buy" data-folder="${f.id}"><span>➕</span>Tambah emas</button><button class="qbtn" data-act="form" data-form="gold" data-mode="sell" data-folder="${f.id}"><span>➖</span>Kurangi emas</button></div>`;
+    <div class="quick two"><button class="qbtn" data-act="form" data-form="gold" data-mode="buy" data-folder="${f.id}"><span class="qi t-inc">${ic('plus')}</span>Tambah emas</button><button class="qbtn" data-act="form" data-form="gold" data-mode="sell" data-folder="${f.id}"><span class="qi t-exp">${ic('minus')}</span>Kurangi emas</button></div>`;
   } else if (f.kind === 'stock') {
     const hs = holdingsList(f);
     const rows = hs.map((h) => {
       const p = stockPrice(h.ticker), val = p ? h.lots * 100 * p : 0, d = val - h.cost;
-      return `<button class="hold" data-act="form" data-form="stock" data-mode="buy" data-folder="${f.id}" data-ticker="${esc(h.ticker)}"><div><b>${esc(h.ticker)}</b><div class="muted small">${num(h.lots)} lot${h.cost ? ` · modal ${rp(h.cost)}` : ''}</div></div>
-        <div class="r"><b>${p ? rp(val) : '—'}</b><div class="small ${h.cost ? (d >= 0 ? 'up' : 'down') : 'muted'}">${p ? `@${num(p)}${h.cost ? ` · ${rpSigned(d)} (${pct((d / h.cost) * 100)})` : ''}` : 'harga belum ada'}</div></div></button>`;
+      return `<button class="hold" data-act="form" data-form="stock" data-mode="buy" data-folder="${f.id}" data-ticker="${esc(h.ticker)}"><span class="tk">${esc(h.ticker)}</span><div class="hl"><b>${num(h.lots)} lot</b><div class="muted small">${p ? `@${num(p)}` : 'harga belum ada'}${h.cost ? ` · modal ${rp(h.cost)}` : ''}</div></div>
+        <div class="r"><b>${p ? rp(val) : '—'}</b>${p && h.cost ? `<div class="small ${d >= 0 ? 'up' : 'down'}">${rpSigned(d)} (${pct((d / h.cost) * 100)})</div>` : ''}</div></button>`;
     }).join('');
     const st = S.stocks;
     body = `<section class="card">${rows || '<p class="muted">Belum ada saham. Tekan "Tambah saham" untuk mencatat saham yang kamu punya.</p>'}
       <div class="note">${S.settings.stockApiUrl ? (st.time ? `Harga diperbarui ${timeAgo(st.time)}${st.failed ? ' (gagal memperbarui)' : ''}` : 'Harga belum didapat.') : 'Atur sumber harga saham di menu Atur.'} <button class="link" data-act="refreshPrices">Perbarui</button></div>
     </section>
-    <div class="quick two"><button class="qbtn" data-act="form" data-form="stock" data-mode="buy" data-folder="${f.id}"><span>➕</span>Tambah saham</button><button class="qbtn" data-act="form" data-form="stock" data-mode="sell" data-folder="${f.id}"><span>➖</span>Kurangi saham</button></div>`;
+    <div class="quick two"><button class="qbtn" data-act="form" data-form="stock" data-mode="buy" data-folder="${f.id}"><span class="qi t-inc">${ic('plus')}</span>Tambah saham</button><button class="qbtn" data-act="form" data-form="stock" data-mode="sell" data-folder="${f.id}"><span class="qi t-exp">${ic('minus')}</span>Kurangi saham</button></div>`;
   }
   const showCash = f.kind === 'cash' || (f.balance || 0) !== 0;
   return `<header class="top"><button class="icon-btn" data-act="view" data-view="home" aria-label="Kembali">‹</button><div class="brand sm">${esc(f.emoji || '')} ${esc(f.name)}</div><button class="icon-btn" data-act="editFolder" data-id="${f.id}" aria-label="Ubah folder">⋯</button></header>
@@ -649,9 +696,9 @@ function viewFolder() {
     ${showCash && f.kind !== 'cash' ? `<div class="hero-sub"><span>Uang tunai di folder <b>${rp(f.balance || 0)}</b></span></div>` : ''}</section>
   ${body}
   ${f.kind === 'cash' ? `<div class="quick">
-    <button class="qbtn" data-act="form" data-form="expense" data-folder="${f.id}"><span>➖</span>Pengeluaran</button>
-    <button class="qbtn" data-act="form" data-form="transfer" data-folder="${f.id}"><span>🔁</span>Pindah</button>
-    <button class="qbtn" data-act="form" data-form="adjust" data-folder="${f.id}"><span>✏️</span>Koreksi</button></div>` : f.kind !== 'cash' && !(f.balance || 0) ? '' : `<div class="quick two"><button class="qbtn" data-act="form" data-form="transfer" data-folder="${f.id}"><span>🔁</span>Pindah uang</button><button class="qbtn" data-act="form" data-form="adjust" data-folder="${f.id}"><span>✏️</span>Koreksi tunai</button></div>`}
+    <button class="qbtn" data-act="form" data-form="expense" data-folder="${f.id}"><span class="qi t-exp">${ic('out')}</span>Pengeluaran</button>
+    <button class="qbtn" data-act="form" data-form="transfer" data-folder="${f.id}"><span class="qi t-xfer">${ic('swap')}</span>Pindah</button>
+    <button class="qbtn" data-act="form" data-form="adjust" data-folder="${f.id}"><span class="qi t-adj">${ic('edit')}</span>Koreksi</button></div>` : f.kind !== 'cash' && !(f.balance || 0) ? '' : `<div class="quick two"><button class="qbtn" data-act="form" data-form="transfer" data-folder="${f.id}"><span class="qi t-xfer">${ic('swap')}</span>Pindah uang</button><button class="qbtn" data-act="form" data-form="adjust" data-folder="${f.id}"><span class="qi t-adj">${ic('edit')}</span>Koreksi tunai</button></div>`}
   ${monthNav()}
   ${f.kind !== 'cash' && !(f.balance || 0) ? '' : `<div class="stats"><div class="stat card"><div class="label">Masuk</div><div class="v up">${rp(stats.in)}</div></div><div class="stat card"><div class="label">Keluar</div><div class="v down">${rp(stats.out)}</div></div></div>`}
   ${txList(list, f.id)}`;
@@ -728,9 +775,31 @@ function openSheet(title, inner, onSubmit, { submitLabel = 'Simpan', extra = '' 
     } catch (err) { toast(err.message, true); }
   };
   requestAnimationFrame(() => sheetEl.classList.add('open'));
+  dragToClose(form);
   const first = $('[autofocus]', form);
   if (first) setTimeout(() => first.focus(), 60);
   return form;
+}
+// Geser panel ke bawah (dari pegangan/judul, atau saat isi sudah di paling atas) untuk menutup
+function dragToClose(panel) {
+  const body = $('.pb', panel);
+  let y0 = null, dy = 0;
+  panel.addEventListener('touchstart', (e) => {
+    const onHead = e.target.closest('.grab, .ph');
+    if (!onHead && (body.scrollTop > 0 || e.target.closest('input, textarea, select, .chips.scroll'))) { y0 = null; return; }
+    y0 = e.touches[0].clientY; dy = 0;
+  }, { passive: true });
+  panel.addEventListener('touchmove', (e) => {
+    if (y0 == null) return;
+    dy = e.touches[0].clientY - y0;
+    if (dy > 0) { panel.style.transition = 'none'; panel.style.transform = `translateY(${dy}px)`; }
+  }, { passive: true });
+  panel.addEventListener('touchend', () => {
+    if (y0 == null) return;
+    panel.style.transition = ''; panel.style.transform = '';
+    if (dy > 110) closeSheet();
+    y0 = null;
+  });
 }
 function closeSheet() {
   sheetEl.classList.remove('open');
@@ -877,7 +946,7 @@ function formGold(old, preset = {}) {
   const gp = goldPerGram().price;
   const gOpts = golds.map((f) => ({ val: f.id, html: `<span class="cn">${esc(f.emoji || '')} ${esc(f.name)}</span><small>${grams(f.grams)} g</small>` }));
   const form = openSheet(old ? 'Ubah emas' : sell ? 'Kurangi emas' : 'Tambah emas', `
-    ${chips('mode', [{ val: 'buy', label: '➕ Tambah' }, { val: 'sell', label: '➖ Kurangi / jual' }], mode)}
+    ${chips('mode', [{ val: 'buy', label: '+ Tambah' }, { val: 'sell', label: '− Kurangi / jual' }], mode)}
     ${golds.length > 1 ? chips('folderId', gOpts, fid, { label: 'Jenis emas', grid: true }) : `<input type="hidden" name="folderId" value="${fid}">`}
     <label class="big">Berat (gram)<div class="money-wrap"><input name="grams" inputmode="decimal" autocomplete="off" value="${old ? String(old.grams).replace('.', ',') : ''}" placeholder="0" ${old ? '' : 'autofocus'}><span>g</span></div></label>
     <div class="small muted" id="goldOwn"></div>
@@ -926,7 +995,7 @@ function formStock(old, preset = {}) {
   // Harga rata-rata lama (untuk edit) = modal / (lot × 100)
   const oldPrice = old && !sell && old.amount && old.lots ? Math.round((old.amount / (old.lots * 100)) * 100) / 100 : '';
   const form = openSheet(old ? `Ubah saham` : sell ? 'Kurangi saham' : 'Tambah saham', `
-    ${chips('mode', [{ val: 'buy', label: '➕ Tambah' }, { val: 'sell', label: '➖ Kurangi / jual' }], mode)}
+    ${chips('mode', [{ val: 'buy', label: '+ Tambah' }, { val: 'sell', label: '− Kurangi / jual' }], mode)}
     ${stocksF.length > 1 ? chips('folderId', folderOpts(stocksF, false), fid, { label: 'Folder saham', grid: true }) : `<input type="hidden" name="folderId" value="${fid}">`}
     <label>Kode saham<input name="ticker" value="${esc(old?.ticker || preset.ticker || '')}" placeholder="mis. BBCA" autocapitalize="characters" autocomplete="off" maxlength="6" ${old || preset.ticker ? '' : 'autofocus'}></label>
     ${owned.length ? `<div class="chips small" id="ownedChips">${owned.map((h) => `<button type="button" class="chip" data-act="pickTicker" data-val="${h.ticker}">${h.ticker} · ${num(h.lots)} lot</button>`).join('')}</div>` : ''}
@@ -1001,12 +1070,12 @@ const FORM_OF = { expense: 'expense', income: 'income', transfer: 'transfer', ad
 
 function openActions() {
   openSheet('Catat', `<div class="actions">
-    <button type="button" class="act" data-act="form" data-form="expense"><span>➖</span>Pengeluaran</button>
-    <button type="button" class="act" data-act="form" data-form="income"><span>➕</span>Pemasukan</button>
-    <button type="button" class="act" data-act="form" data-form="transfer"><span>🔁</span>Pindah saldo</button>
-    <button type="button" class="act" data-act="form" data-form="gold"><span>🪙</span>Emas</button>
-    <button type="button" class="act" data-act="form" data-form="stock"><span>📈</span>Saham</button>
-    <button type="button" class="act" data-act="form" data-form="adjust"><span>✏️</span>Koreksi saldo</button>
+    <button type="button" class="act" data-act="form" data-form="expense">${txIcon('expense', true)}Pengeluaran</button>
+    <button type="button" class="act" data-act="form" data-form="income">${txIcon('income', true)}Pemasukan</button>
+    <button type="button" class="act" data-act="form" data-form="transfer">${txIcon('transfer', true)}Pindah saldo</button>
+    <button type="button" class="act" data-act="form" data-form="gold">${txIcon('gold_buy', true)}Emas</button>
+    <button type="button" class="act" data-act="form" data-form="stock">${txIcon('stock_buy', true)}Saham</button>
+    <button type="button" class="act" data-act="form" data-form="adjust">${txIcon('adjust', true)}Koreksi saldo</button>
   </div>`, null);
 }
 
@@ -1046,7 +1115,7 @@ function txDetail(id) {
   if (!t) return;
   const i = txInfo(t);
   openSheet('Detail transaksi', `
-    <div class="detail-head"><span class="tx-ic lg">${i.icon}</span><div><div class="tx-title">${esc(i.title)}</div><div class="tx-amt ${i.cls} lg">${i.amtStr}</div></div></div>
+    <div class="detail-head">${txIcon(t.type, true)}<div><div class="tx-title">${esc(i.title)}</div><div class="tx-amt ${i.cls} lg">${i.amtStr}</div></div></div>
     <div class="kv"><span>Tanggal</span><b>${dayLabel(t.date)} · ${esc(t.date)}</b></div>
     ${t.folderId ? `<div class="kv"><span>Folder</span><b>${esc(fname(t.folderId))}</b></div>` : ''}
     ${t.fromId ? `<div class="kv"><span>Dari</span><b>${esc(fname(t.fromId))}</b></div>` : ''}
