@@ -53,7 +53,8 @@ const DEFAULT_FOLDERS = [
   { name: 'Dana Darurat', kind: 'cash', group: 'tabungan', emoji: '🛟' },
   { name: 'Rumah AN Sherina', kind: 'cash', group: 'tabungan', emoji: '🏠' },
   { name: 'Pajak Mobil n Motor', kind: 'cash', group: 'tabungan', emoji: '🚗' },
-  { name: 'Emas', kind: 'gold', group: 'aset', emoji: '🪙' },
+  { name: 'Emas Digital', kind: 'gold', group: 'aset', emoji: '📱' },
+  { name: 'Emas Fisik', kind: 'gold', group: 'aset', emoji: '🪙' },
   { name: 'Saham', kind: 'stock', group: 'aset', emoji: '📈' },
 ];
 // Kategori bawaan versi lama — dihapus sekali lewat migrasi (kategori buatan sendiri tetap disimpan)
@@ -162,13 +163,36 @@ async function ensureSeed() {
   if (snap.exists()) {
     if (!snap.data().layoutV2) await migrateV2().catch((e) => console.warn('migrasi', e));
     if (!snap.data().catsV2) await migrateCats().catch((e) => console.warn('migrasi kategori', e));
+    if (!snap.data().goldV2) await migrateGold().catch((e) => console.warn('migrasi emas', e));
     return;
   }
   const b = writeBatch(db);
-  b.set(hhRef, { settings: DEFAULTS, layoutV2: true, catsV2: true, createdAt: serverTimestamp(), createdBy: S.user.uid });
+  b.set(hhRef, { settings: DEFAULTS, layoutV2: true, catsV2: true, goldV2: true, createdAt: serverTimestamp(), createdBy: S.user.uid });
   DEFAULT_FOLDERS.forEach((f, i) =>
     b.set(doc(foldersCol), { ...f, order: i, color: i, archived: false, balance: 0, grams: 0, goldCost: 0, holdings: {}, createdAt: serverTimestamp() }));
   await b.commit();
+}
+
+// Sekali jalan: pecah emas jadi "Emas Digital" dan "Emas Fisik".
+// Folder "Emas" yang sudah ada menjadi "Emas Fisik" (isinya tetap), lalu "Emas Digital" ditambahkan.
+async function migrateGold() {
+  const existing = (await getDocs(foldersCol)).docs.map((d) => ({ id: d.id, ...d.data() }));
+  await runTransaction(db, async (tr) => {
+    const h = await tr.get(hhRef);
+    if (h.data()?.goldV2) return;
+    const golds = existing.filter((f) => f.kind === 'gold');
+    const has = (re) => golds.some((f) => re.test(f.name));
+    const plain = golds.find((f) => /^(investasi )?emas$/i.test(f.name.trim()));
+    let fisik = golds.find((f) => /fisik/i.test(f.name));
+    if (!fisik && plain) { tr.update(doc(foldersCol, plain.id), { name: 'Emas Fisik' }); fisik = plain; }
+    const usedColors = new Set(existing.map((f) => f.color));
+    const nextColor = () => { let c = 0; while (usedColors.has(c)) c++; usedColors.add(c); return c; };
+    const base = (fisik?.order ?? Math.max(-1, ...existing.map((f) => f.order ?? 0)) + 1);
+    const blank = { kind: 'gold', group: 'aset', archived: false, balance: 0, grams: 0, goldCost: 0, holdings: {}, createdAt: serverTimestamp() };
+    if (!has(/digital/i)) tr.set(doc(foldersCol), { ...blank, name: 'Emas Digital', emoji: '📱', order: base - 0.5, color: nextColor() });
+    if (!fisik) tr.set(doc(foldersCol), { ...blank, name: 'Emas Fisik', emoji: '🪙', order: base + 0.5, color: nextColor() });
+    tr.set(hhRef, { goldV2: true }, { merge: true });
+  });
 }
 
 // Sekali jalan: hapus kategori bawaan lama, sisakan kategori yang ditambah sendiri
@@ -505,8 +529,8 @@ function txInfo(t, fid = null) {
     case 'income': icon = '➕'; title = t.category || 'Pemasukan'; sub.push('→ ' + fname(t.folderId)); cls = 'up'; break;
     case 'transfer': icon = '🔁'; title = 'Pindah saldo'; sub.push(`${fname(t.fromId)} → ${fname(t.toId)}`); break;
     case 'adjust': icon = '✏️'; title = 'Koreksi saldo'; sub.push(fname(t.folderId)); cls = amt >= 0 ? 'up' : 'down'; break;
-    case 'gold_buy': icon = '🪙'; title = `Beli emas ${grams(t.grams)} g`; sub.push(t.fromId ? `dari ${fname(t.fromId)}` : 'saldo awal'); break;
-    case 'gold_sell': icon = '🪙'; title = `Jual emas ${grams(t.grams)} g`; sub.push(t.toId ? `ke ${fname(t.toId)}` : 'diambil tunai'); break;
+    case 'gold_buy': icon = '🪙'; title = `${fname(t.folderId)} +${grams(t.grams)} g`; if (t.fromId) sub.push(`dari ${fname(t.fromId)}`); if (!amt) cls = 'none'; break;
+    case 'gold_sell': icon = '🪙'; title = `${fname(t.folderId)} −${grams(t.grams)} g`; if (t.toId) sub.push(`ke ${fname(t.toId)}`); if (!amt) cls = 'none'; break;
     case 'stock_buy': icon = '📈'; title = `${t.ticker} +${num(t.lots)} lot`; sub.push(t.fromId ? `dari ${fname(t.fromId)}` : fname(t.folderId)); if (!amt) cls = 'none'; break;
     case 'stock_sell': icon = '📉'; title = `${t.ticker} −${num(t.lots)} lot`; sub.push(t.toId ? `ke ${fname(t.toId)}` : fname(t.folderId)); if (!amt) cls = 'none'; break;
   }
@@ -600,11 +624,11 @@ function viewFolder() {
       <div class="kv"><span>Emas dimiliki</span><b>${grams(gr)} gram</b></div>
       <div class="kv"><span>Harga per gram</span><b>${g.price ? rp(g.price) : '—'}</b></div>
       <div class="kv"><span>Nilai sekarang</span><b>${g.price ? rp(cur) : '—'}</b></div>
-      <div class="kv"><span>Modal</span><b>${rp(inv)}</b></div>
+      ${inv ? `<div class="kv"><span>Modal</span><b>${rp(inv)}</b></div>` : ''}
       ${g.price && inv ? `<div class="kv"><span>Untung / rugi</span><b class="${cur - inv >= 0 ? 'up' : 'down'}">${rpSigned(cur - inv)} (${pct(((cur - inv) / inv) * 100)})</b></div>` : ''}
       <div class="note">${g.source ? `Sumber: ${esc(g.source)}${g.time ? ` · ${timeAgo(g.time)}` : ''}` : 'Harga belum didapat.'} <button class="link" data-act="refreshPrices">Perbarui</button></div>
     </section>
-    <div class="quick two"><button class="qbtn" data-act="form" data-form="gold" data-mode="buy" data-folder="${f.id}"><span>🪙</span>Beli emas</button><button class="qbtn" data-act="form" data-form="gold" data-mode="sell" data-folder="${f.id}"><span>💰</span>Jual emas</button></div>`;
+    <div class="quick two"><button class="qbtn" data-act="form" data-form="gold" data-mode="buy" data-folder="${f.id}"><span>➕</span>Tambah emas</button><button class="qbtn" data-act="form" data-form="gold" data-mode="sell" data-folder="${f.id}"><span>➖</span>Kurangi emas</button></div>`;
   } else if (f.kind === 'stock') {
     const hs = holdingsList(f);
     const rows = hs.map((h) => {
@@ -626,9 +650,9 @@ function viewFolder() {
   ${f.kind === 'cash' ? `<div class="quick">
     <button class="qbtn" data-act="form" data-form="expense" data-folder="${f.id}"><span>➖</span>Pengeluaran</button>
     <button class="qbtn" data-act="form" data-form="transfer" data-folder="${f.id}"><span>🔁</span>Pindah</button>
-    <button class="qbtn" data-act="form" data-form="adjust" data-folder="${f.id}"><span>✏️</span>Koreksi</button></div>` : f.kind === 'stock' && !(f.balance || 0) ? '' : `<div class="quick two"><button class="qbtn" data-act="form" data-form="transfer" data-folder="${f.id}"><span>🔁</span>Pindah uang</button><button class="qbtn" data-act="form" data-form="adjust" data-folder="${f.id}"><span>✏️</span>Koreksi tunai</button></div>`}
+    <button class="qbtn" data-act="form" data-form="adjust" data-folder="${f.id}"><span>✏️</span>Koreksi</button></div>` : f.kind !== 'cash' && !(f.balance || 0) ? '' : `<div class="quick two"><button class="qbtn" data-act="form" data-form="transfer" data-folder="${f.id}"><span>🔁</span>Pindah uang</button><button class="qbtn" data-act="form" data-form="adjust" data-folder="${f.id}"><span>✏️</span>Koreksi tunai</button></div>`}
   ${monthNav()}
-  ${f.kind === 'stock' && !(f.balance || 0) ? '' : `<div class="stats"><div class="stat card"><div class="label">Masuk</div><div class="v up">${rp(stats.in)}</div></div><div class="stat card"><div class="label">Keluar</div><div class="v down">${rp(stats.out)}</div></div></div>`}
+  ${f.kind !== 'cash' && !(f.balance || 0) ? '' : `<div class="stats"><div class="stat card"><div class="label">Masuk</div><div class="v up">${rp(stats.in)}</div></div><div class="stat card"><div class="label">Keluar</div><div class="v down">${rp(stats.out)}</div></div></div>`}
   ${txList(list, f.id)}`;
 }
 
@@ -846,49 +870,49 @@ function formGold(old, preset = {}) {
   const mode = old ? (old.type === 'gold_sell' ? 'sell' : 'buy') : preset.mode || 'buy';
   const golds = activeFolders().filter((f) => f.kind === 'gold');
   if (!golds.length) return toast('Buat folder jenis Emas dulu di menu Atur.', true);
-  const fid = old?.folderId || preset.folder || golds[0].id;
+  const last = lastKey('goldFolder');
+  const fid = old?.folderId || preset.folder || (golds.some((f) => f.id === last) ? last : golds[0].id);
   const sell = mode === 'sell';
-  const others = activeFolders();
-  const srcOpts = [{ val: '', label: sell ? 'Tidak ke folder' : 'Saldo awal / dana luar' }, ...folderOpts(others)];
-  const src = old ? (sell ? old.toId : old.fromId) || '' : sell || (folderById(fid)?.balance || 0) > 0 ? fid : '';
   const gp = goldPerGram().price;
-  const form = openSheet(old ? `Ubah ${sell ? 'jual' : 'beli'} emas` : sell ? 'Jual emas' : 'Beli emas', `
-    ${chips('mode', [{ val: 'buy', label: 'Beli' }, { val: 'sell', label: 'Jual' }], mode)}
-    ${golds.length > 1 ? chips('folderId', folderOpts(golds, false), fid, { label: 'Folder emas', grid: true }) : `<input type="hidden" name="folderId" value="${fid}">`}
-    <label class="big">Berat (gram)<div class="money-wrap"><input name="grams" inputmode="decimal" value="${old ? String(old.grams).replace('.', ',') : ''}" placeholder="0" ${old ? '' : 'autofocus'}><span>g</span></div></label>
-    ${sell ? `<div class="small muted" id="goldOwn"></div>` : ''}
-    ${moneyInput('amount', old?.amount, { label: sell ? 'Uang diterima' : 'Total harga beli' })}
-    <div class="hint" id="goldHint">${gp ? `Harga sekarang ≈ ${rp(gp)}/gram` : 'Harga emas belum tersedia'} ${gp ? '<button type="button" class="link" data-act="fillGold">Pakai harga ini</button>' : ''}</div>
-    ${chips(sell ? 'toId' : 'fromId', srcOpts, src, { label: sell ? 'Uangnya masuk ke' : 'Uangnya diambil dari', grid: true })}
+  const gOpts = golds.map((f) => ({ val: f.id, html: `<span class="cn">${esc(f.emoji || '')} ${esc(f.name)}</span><small>${grams(f.grams)} g</small>` }));
+  const form = openSheet(old ? 'Ubah emas' : sell ? 'Kurangi emas' : 'Tambah emas', `
+    ${chips('mode', [{ val: 'buy', label: '➕ Tambah' }, { val: 'sell', label: '➖ Kurangi / jual' }], mode)}
+    ${golds.length > 1 ? chips('folderId', gOpts, fid, { label: 'Jenis emas', grid: true }) : `<input type="hidden" name="folderId" value="${fid}">`}
+    <label class="big">Berat (gram)<div class="money-wrap"><input name="grams" inputmode="decimal" autocomplete="off" value="${old ? String(old.grams).replace('.', ',') : ''}" placeholder="0" ${old ? '' : 'autofocus'}><span>g</span></div></label>
+    <div class="small muted" id="goldOwn"></div>
+    <div class="live" id="goldHint"></div>
     ${dateNote(old)}`, (form) => {
     const folderId = val(form, 'folderId');
     const g = round6(parseGram(form.elements.grams.value));
     if (g <= 0) fail('Isi berat emas.');
-    const amount = parseMoney(val(form, 'amount'));
-    if (amount <= 0) fail('Isi jumlah uang.');
-    const base = { folderId, grams: g, amount, note: val(form, 'note').trim(), date: val(form, 'date') || todayStr() };
+    setLast('goldFolder', folderId);
+    const base = { folderId, grams: g, note: val(form, 'note').trim(), date: val(form, 'date') || todayStr() };
     if (sell) {
       const st = stateWithout(folderById(folderId), old, '');
       if (g > st.grams + 1e-9) fail(`Emas tidak cukup (punya ${grams(st.grams)} g).`);
       const cost = st.grams ? Math.round((st.goldCost / st.grams) * g) : 0;
-      commitTx([{ ...base, type: 'gold_sell', cost, toId: val(form, 'toId') || undefined }], old);
+      // transaksi lama yang mencatat uang tetap dipertahankan saat diubah
+      commitTx([{ ...base, type: 'gold_sell', cost, amount: old?.amount || 0, toId: old?.toId }], old);
     } else {
-      commitTx([{ ...base, type: 'gold_buy', fromId: val(form, 'fromId') || undefined }], old);
+      commitTx([{ ...base, type: 'gold_buy', amount: old?.amount || 0, fromId: old?.fromId }], old);
     }
-    toast(`Emas ${grams(g)} g tercatat`);
+    toast(`${fname(folderId)} ${sell ? '−' : '+'}${grams(g)} g tersimpan`);
   }, { extra: editButtons(old) });
-  const showOwn = () => { const o = $('#goldOwn', form); if (o) o.textContent = `Dimiliki: ${grams(stateWithout(folderById(val(form, 'folderId')), old, '').grams)} g`; };
-  showOwn();
+  const update = () => {
+    const f = folderById(val(form, 'folderId'));
+    const own = stateWithout(f, old, '').grams;
+    $('#goldOwn', form).textContent = `Dimiliki di ${f.name}: ${grams(own)} g`;
+    const g = parseGram(form.elements.grams.value);
+    $('#goldHint', form).innerHTML = gp
+      ? `<div class="live-row"><span>Harga emas sekarang</span><b>${rp(gp)}/gram</b></div>${g > 0 ? `<div class="live-row big"><span>Nilai ${grams(g)} g</span><b>${rp(g * gp)}</b></div>` : ''}`
+      : `<div class="small muted">Harga emas belum tersedia, nilai akan dihitung begitu online.</div>`;
+  };
+  update();
+  form.addEventListener('input', update);
   form.addEventListener('chip', (e) => {
-    if (e.detail === 'mode' && val(form, 'mode') !== mode) { closeSheet(); setTimeout(() => formGold(old, { ...preset, mode: val(form, 'mode'), folder: val(form, 'folderId') }), 230); }
-    showOwn();
+    if (e.detail === 'mode' && val(form, 'mode') !== mode) { closeSheet(); setTimeout(() => formGold(old, { ...preset, mode: val(form, 'mode'), folder: val(form, 'folderId') }), 230); return; }
+    update();
   });
-  form.addEventListener('input', (e) => {
-    if (e.target.name !== 'grams') return;
-    const g = parseGram(e.target.value);
-    $('#goldHint', form).firstChild.textContent = gp ? `${grams(g)} g × ${rp(gp)} ≈ ${rp(g * gp)} ` : 'Harga emas belum tersedia ';
-  });
-  form.dataset.goldPrice = gp;
 }
 
 function formStock(old, preset = {}) {
@@ -1166,11 +1190,6 @@ const ACTIONS = {
     } catch (e) { toast('Gagal: ' + e.message + '. Cek URL & akses "Anyone".', true); }
   },
   toggleTable: () => { S.chartTable = !S.chartTable; render(); },
-  fillGold: (el) => {
-    const form = el.closest('form');
-    const g = parseGram(form.elements.grams.value), p = +form.dataset.goldPrice;
-    if (g > 0 && p) form.elements.amount.value = num(Math.round(g * p));
-  },
   pickTicker: (el) => { const f = el.closest('form'); f.elements.ticker.value = el.dataset.val; f.dispatchEvent(new Event('input')); },
   exportCsv: async () => {
     toast('Menyiapkan data…');

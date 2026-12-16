@@ -96,9 +96,9 @@ const shot = (p, n) => p.page.screenshot({ path: `${SHOTS}/${n}.png` });
   await register(A, 'Ateng', 'ateng@test.com');
   await A.page.waitForSelector('.ghead', { timeout: 15000 });
   await openGroups(A);
-  await A.page.waitForFunction(() => document.querySelectorAll('.frow').length === 6, null, { timeout: 15000 });
+  await A.page.waitForFunction(() => document.querySelectorAll('.frow').length === 7, null, { timeout: 15000 });
   const names = await A.page.$$eval('.frow .fname', (els) => els.map((e) => e.textContent));
-  assert.deepEqual(names, ['Uang Bulanan', 'Dana Darurat', 'Rumah AN Sherina', 'Pajak Mobil n Motor', 'Emas', 'Saham'], 'hasil migrasi: ' + names);
+  assert.deepEqual(names, ['Uang Bulanan', 'Dana Darurat', 'Rumah AN Sherina', 'Pajak Mobil n Motor', 'Emas Digital', 'Emas Fisik', 'Saham'], 'hasil migrasi: ' + names);
   await shot(A, '00-beranda-grup-kosong');
   await openForm(A, 'expense');
   const cats0 = await A.page.$$eval('#sheet .chips[data-name=category] .chip', (els) => els.map((e) => e.dataset.val));
@@ -107,7 +107,7 @@ const shot = (p, n) => p.page.screenshot({ path: `${SHOTS}/${n}.png` });
   await A.page.click('#sheet .ph [data-act=closeSheet]');
   await sleep(300);
   console.log('✔ Kategori bawaan dihapus, kategori buatan sendiri ("Zakat") tetap');
-  console.log('✔ Data lama (4 folder) dimigrasi ke grup Operasional/Tabungan/Aset → 6 folder, tanpa duplikat');
+  console.log('✔ Data lama (4 folder) dimigrasi ke grup Operasional/Tabungan/Aset → 7 folder (emas dipecah Digital & Fisik), tanpa duplikat');
 
   // Saldo awal operasional 1jt lewat koreksi
   await openForm(A, 'adjust');
@@ -162,17 +162,23 @@ const shot = (p, n) => p.page.screenshot({ path: `${SHOTS}/${n}.png` });
   await waitVal(A, 'Dana Darurat', 'Rp 3.500.000');
   console.log('✔ Pindah saldo 500rb Operasional → Darurat');
 
-  // Emas: beli 2 gram dari "saldo awal" — harga palsu 70jt/oz ≈ 2.250.563/g
+  // Emas: cukup isi gram — harga palsu 70jt/oz ≈ 2.250.552/g
   await openForm(A, 'gold');
+  await chipByText(A, 'folderId', 'Emas Fisik');
   await A.page.fill('#sheet [name=grams]', '2,5');
-  await A.page.click('#sheet [data-act=fillGold]');
-  const goldAmt = await A.page.inputValue('#sheet [name=amount]');
-  assert.equal(goldAmt, '5.626.381', 'isi otomatis harga emas: ' + goldAmt);
-  await A.page.fill('#sheet [name=amount]', '5000000');
-  await chip(A, 'fromId', '');
+  await A.page.waitForFunction(() => document.querySelector('#goldHint')?.textContent.includes('Rp 5.626.381'), null, { timeout: 4000 });
+  assert.equal(await A.page.$('#sheet [name=amount]'), null, 'tidak ada kolom uang');
+  assert.equal(await A.page.$('#sheet .chips[data-name=fromId]'), null, 'tidak ada pilihan sumber uang');
+  await shot(A, '05b-form-emas');
   await submit(A);
-  await waitVal(B, 'Emas', 'Rp 5.626.381');
-  console.log('✔ Beli emas 2,5 g → nilai mengikuti harga terkini (Rp 5.626.381)');
+  await waitVal(B, 'Emas Fisik', 'Rp 5.626.381');
+  await openForm(A, 'gold');
+  await chipByText(A, 'folderId', 'Emas Digital');
+  await A.page.fill('#sheet [name=grams]', '2');
+  await submit(A);
+  await waitVal(B, 'Emas Digital', 'Rp 4.501.105');
+  assert.equal(await folderVal(A, 'Uang Bulanan'), 'Rp 5.300.000', 'saldo uang tidak terpotong');
+  console.log('✔ Emas Fisik 2,5 g & Emas Digital 2 g → nilai sesuai harga terkini, tanpa memotong uang');
 
   // Saham: set URL Apps Script, tambah BBCA 5 lot (cukup kode + lot, tanpa sumber uang)
   await nav(A, 'settings');
@@ -239,20 +245,19 @@ const shot = (p, n) => p.page.screenshot({ path: `${SHOTS}/${n}.png` });
   await waitVal(A, 'Uang Bulanan', 'Rp 4.685.000');
   console.log('✔ Ubah transaksi 75rb → 100rb, saldo menyesuaikan');
 
-  // Jual emas 1 gram ke Uang Darurat
-  await A.page.locator('.frow', { hasText: 'Emas' }).click();
+  // Kurangi Emas Fisik 1 gram
+  await A.page.locator('.frow', { hasText: 'Emas Fisik' }).click();
   await A.page.click('[data-act=form][data-form=gold][data-mode=sell]');
   await A.page.waitForSelector('#sheet.open');
   await sleep(300);
   await A.page.fill('#sheet [name=grams]', '1');
-  await A.page.fill('#sheet [name=amount]', '2200000');
-  await chipByText(A, 'toId', 'Darurat');
   await submit(A);
   await sleep(500);
   await shot(A, '06-folder-emas');
   await nav(A, 'home');
-  await waitVal(B, 'Dana Darurat', 'Rp 5.700.000');
-  console.log('✔ Jual 1 g emas, uang masuk ke Uang Darurat');
+  await waitVal(B, 'Emas Fisik', 'Rp 3.375.828');
+  assert.equal(await folderVal(B, 'Dana Darurat'), 'Rp 3.500.000');
+  console.log('✔ Kurangi Emas Fisik 1 g → 1,5 g (Rp 3.375.828), Emas Digital tidak berubah');
 
   // Folder saham detail & tambah folder baru
   await A.page.locator('.frow', { hasText: 'Saham' }).click();
@@ -272,7 +277,7 @@ const shot = (p, n) => p.page.screenshot({ path: `${SHOTS}/${n}.png` });
   await nav(A, 'home');
   await sleep(400);
   assert.equal(await groupVal(A, 'operasional'), await folderVal(A, 'Uang Bulanan'));
-  assert.equal(await groupVal(A, 'aset'), 'Rp 8.125.828');
+  assert.equal(await groupVal(A, 'aset'), 'Rp 12.626.933');
   console.log('✔ Total per grup benar (Aset = emas + saham)');
   // Saham dengan harga rata-rata desimal (seperti TRUE @66,54)
   await openForm(A, 'stock');
