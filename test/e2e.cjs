@@ -21,11 +21,12 @@ async function newPhone(browser, name) {
     r.fulfill({ json: { ok: true, prices: Object.fromEntries(t.map((x) => [x, px[x] || 1000])) }, headers: { 'access-control-allow-origin': '*' } });
   });
   const page = await ctx.newPage();
-  page.on('dialog', (d) => d.accept());
+  const phone = { ctx, page, name, nextPrompt: '' };
+  page.on('dialog', (d) => d.accept(d.type() === 'prompt' ? phone.nextPrompt : undefined));
   page.on('pageerror', (e) => console.log(`[${name}] pageerror`, e.message));
   page.on('console', (m) => { if (m.type() === 'error') console.log(`[${name}] console`, m.text().slice(0, 200)); });
   await page.goto(APP);
-  return { ctx, page, name };
+  return phone;
 }
 async function register(p, name, email) {
   await p.page.click('[data-act=authMode][data-mode=register]');
@@ -49,7 +50,9 @@ async function seedOldLayout() {
   const base = 'http://127.0.0.1:8080/v1/projects/demo-aein/databases/(default)/documents/households';
   const h = { Authorization: 'Bearer owner', 'Content-Type': 'application/json' };
   const st = (v) => ({ stringValue: v }), int = (v) => ({ integerValue: String(v) });
-  let r = await fetch(`${base}?documentId=aein`, { method: 'POST', headers: h, body: JSON.stringify({ fields: { createdBy: st('lama') } }) });
+  let r = await fetch(`${base}?documentId=aein`, { method: 'POST', headers: h, body: JSON.stringify({ fields: { createdBy: st('lama'), settings: { mapValue: { fields: {
+    expenseCats: { arrayValue: { values: ['Makan & Minum', 'Belanja Dapur', 'Zakat', 'Lainnya'].map(st) } },
+    incomeCats: { arrayValue: { values: ['Gaji Ateng', 'Bonus'].map(st) } } } } } } }) });
   if (!r.ok) throw new Error('seed hh ' + (await r.text()));
   const old = [['Operasional Bulanan', 'cash', '🛒'], ['Uang Darurat', 'cash', '🛟'], ['Investasi Emas', 'gold', '🪙'], ['Investasi Saham', 'stock', '📈']];
   for (const [i, [name, kind, emoji]] of old.entries()) {
@@ -71,6 +74,13 @@ async function openForm(p, form) {
   await p.page.waitForSelector('#sheet.open form .pb');
   await sleep(300);
 }
+async function pickCat(p, cat) {
+  const sel = `#sheet .chips[data-name=category] .chip[data-val="${cat}"]`;
+  if (await p.page.$(sel)) return p.page.click(sel);
+  p.nextPrompt = cat;
+  await p.page.click('#sheet [data-act=addCatInline]');
+  await p.page.waitForSelector(sel + '.on');
+}
 const chip = (p, group, v) => p.page.click(`#sheet .chips[data-name=${group}] .chip[data-val="${v}"]`);
 const chipByText = (p, group, text) => p.page.locator(`#sheet .chips[data-name=${group}] .chip`, { hasText: text }).first().click();
 async function submit(p) { await p.page.click('#sheet button[type=submit]'); await sleep(400); }
@@ -90,6 +100,13 @@ const shot = (p, n) => p.page.screenshot({ path: `${SHOTS}/${n}.png` });
   const names = await A.page.$$eval('.frow .fname', (els) => els.map((e) => e.textContent));
   assert.deepEqual(names, ['Uang Bulanan', 'Dana Darurat', 'Rumah AN Sherina', 'Pajak Mobil n Motor', 'Emas', 'Saham'], 'hasil migrasi: ' + names);
   await shot(A, '00-beranda-grup-kosong');
+  await openForm(A, 'expense');
+  const cats0 = await A.page.$$eval('#sheet .chips[data-name=category] .chip', (els) => els.map((e) => e.dataset.val));
+  assert.deepEqual(cats0, ['Zakat'], 'kategori bawaan dihapus, buatan sendiri tetap: ' + cats0);
+  await shot(A, '15-kategori-kosong');
+  await A.page.click('#sheet .ph [data-act=closeSheet]');
+  await sleep(300);
+  console.log('✔ Kategori bawaan dihapus, kategori buatan sendiri ("Zakat") tetap');
   console.log('✔ Data lama (4 folder) dimigrasi ke grup Operasional/Tabungan/Aset → 6 folder, tanpa duplikat');
 
   // Saldo awal operasional 1jt lewat koreksi
@@ -112,7 +129,7 @@ const shot = (p, n) => p.page.screenshot({ path: `${SHOTS}/${n}.png` });
   await B.page.fill('#sheet [name=amount]', '200000');
   assert.equal(await B.page.inputValue('#sheet [name=amount]'), '200.000', 'format ribuan otomatis');
   await chipByText(B, 'folderId', 'Uang Bulanan');
-  await chip(B, 'category', 'Belanja Dapur');
+  await pickCat(B, 'Belanja Dapur');
   await B.page.fill('#sheet [name=note]', 'Pasar pagi');
   await shot(B, '03-form-pengeluaran');
   await submit(B);
@@ -123,7 +140,7 @@ const shot = (p, n) => p.page.screenshot({ path: `${SHOTS}/${n}.png` });
 
   // Gaji dibagi ke beberapa folder
   await openForm(A, 'income');
-  await chip(A, 'category', 'Gaji Ateng');
+  await pickCat(A, 'Gaji Ateng');
   const ids = await A.page.$$eval('#sheet .inc-rows input', (els) => els.map((e) => e.name));
   await A.page.fill(`#sheet [name=${ids[0]}]`, '5000000');
   await A.page.fill(`#sheet [name=${ids[1]}]`, '3000000');
@@ -179,7 +196,7 @@ const shot = (p, n) => p.page.screenshot({ path: `${SHOTS}/${n}.png` });
   for (const [amt, cat, who] of [['75000', 'Makan & Minum', A], ['150000', 'Transportasi', B], ['320000', 'Tagihan & Listrik', A], ['45000', 'Makan & Minum', B]]) {
     await openForm(who, 'expense');
     await who.page.fill('#sheet [name=amount]', amt);
-    await chip(who, 'category', cat);
+    await pickCat(who, cat);
     await submit(who);
   }
   await waitVal(A, 'Uang Bulanan', 'Rp 4.710.000');
@@ -190,7 +207,7 @@ const shot = (p, n) => p.page.screenshot({ path: `${SHOTS}/${n}.png` });
   await B.page.evaluate(() => window.dispatchEvent(new Event('offline')));
   await openForm(B, 'expense');
   await B.page.fill('#sheet [name=amount]', '10000');
-  await chip(B, 'category', 'Lainnya');
+  await pickCat(B, 'Lainnya');
   await submit(B);
   await waitVal(B, 'Uang Bulanan', 'Rp 4.700.000');
   await shot(B, '08-offline');

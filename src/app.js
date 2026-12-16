@@ -42,8 +42,8 @@ const foldersCol = collection(hhRef, 'folders');
 const txCol = collection(hhRef, 'tx');
 
 const DEFAULTS = {
-  expenseCats: ['Makan & Minum', 'Belanja Dapur', 'Transportasi', 'Tagihan & Listrik', 'Pulsa & Internet', 'Rumah Tangga', 'Kesehatan', 'Pakaian', 'Hiburan', 'Sedekah', 'Lainnya'],
-  incomeCats: ['Gaji Ateng', 'Gaji Sherina', 'Bonus', 'Lainnya'],
+  expenseCats: [], // diisi sendiri oleh pengguna
+  incomeCats: [],
   goldPremiumPct: 0,
   goldManualPrice: 0,
   stockApiUrl: CFG.stockApiUrl || '',
@@ -56,6 +56,11 @@ const DEFAULT_FOLDERS = [
   { name: 'Emas', kind: 'gold', group: 'aset', emoji: '🪙' },
   { name: 'Saham', kind: 'stock', group: 'aset', emoji: '📈' },
 ];
+// Kategori bawaan versi lama — dihapus sekali lewat migrasi (kategori buatan sendiri tetap disimpan)
+const OLD_DEFAULT_CATS = {
+  expenseCats: ['Makan & Minum', 'Belanja Dapur', 'Transportasi', 'Tagihan & Listrik', 'Pulsa & Internet', 'Rumah Tangga', 'Kesehatan', 'Pakaian', 'Hiburan', 'Sedekah', 'Lainnya'],
+  incomeCats: ['Gaji Ateng', 'Gaji Sherina', 'Bonus', 'Lainnya'],
+};
 const KIND = { cash: 'Uang', gold: 'Emas', stock: 'Saham' };
 // Grup di beranda (dropdown). Slot warna tetap per grup.
 const GROUPS = [
@@ -156,13 +161,30 @@ async function ensureSeed() {
   }
   if (snap.exists()) {
     if (!snap.data().layoutV2) await migrateV2().catch((e) => console.warn('migrasi', e));
+    if (!snap.data().catsV2) await migrateCats().catch((e) => console.warn('migrasi kategori', e));
     return;
   }
   const b = writeBatch(db);
-  b.set(hhRef, { settings: DEFAULTS, layoutV2: true, createdAt: serverTimestamp(), createdBy: S.user.uid });
+  b.set(hhRef, { settings: DEFAULTS, layoutV2: true, catsV2: true, createdAt: serverTimestamp(), createdBy: S.user.uid });
   DEFAULT_FOLDERS.forEach((f, i) =>
     b.set(doc(foldersCol), { ...f, order: i, color: i, archived: false, balance: 0, grams: 0, goldCost: 0, holdings: {}, createdAt: serverTimestamp() }));
   await b.commit();
+}
+
+// Sekali jalan: hapus kategori bawaan lama, sisakan kategori yang ditambah sendiri
+async function migrateCats() {
+  await runTransaction(db, async (tr) => {
+    const h = await tr.get(hhRef);
+    const d = h.data() || {};
+    if (d.catsV2) return;
+    const st = d.settings || {};
+    const upd = { catsV2: true };
+    for (const k of ['expenseCats', 'incomeCats']) {
+      const keep = (st[k] || []).filter((c) => !OLD_DEFAULT_CATS[k].includes(c));
+      upd[`settings.${k}`] = keep;
+    }
+    tr.update(hhRef, upd);
+  });
 }
 
 // Sekali jalan: susun folder lama ke grup Operasional/Tabungan/Aset, ganti nama bawaan, tambah folder yang belum ada.
@@ -529,7 +551,7 @@ function viewCharts() {
   const total = shown.reduce((s, p) => s + p.value, 0);
 
   const byCat = {};
-  monthTx().filter((t) => t.type === 'expense').forEach((t) => { byCat[t.category || 'Lainnya'] = (byCat[t.category || 'Lainnya'] || 0) + t.amount; });
+  monthTx().filter((t) => t.type === 'expense').forEach((t) => { const c = t.category || 'Tanpa kategori'; byCat[c] = (byCat[c] || 0) + t.amount; });
   let cats = Object.entries(byCat).map(([label, value]) => ({ label, value })).sort((a, b) => b.value - a.value);
   if (cats.length > 8) cats = [...cats.slice(0, 7), { label: 'Lainnya (gabungan)', value: cats.slice(7).reduce((s, c) => s + c.value, 0) }];
   const expTotal = cats.reduce((s, c) => s + c.value, 0);
@@ -703,6 +725,13 @@ function chips(name, options, selected, { label = '', scroll = false, grid = fal
 }
 const folderOpts = (list, withBal = true) => list.map((f) => ({ val: f.id, html: `<span class="cn">${esc(f.emoji || '')} ${esc(f.name)}</span>${withBal ? `<small>${rp(f.balance || 0)}</small>` : ''}` }));
 const dateNote = (t) => `<div class="two-col"><label>Tanggal<input type="date" name="date" value="${t?.date || todayStr()}" max="${todayStr()}"></label><label>Catatan<input name="note" value="${esc(t?.note || '')}" placeholder="opsional" maxlength="80"></label></div>`;
+function catPicker(key, selected, label) {
+  const list = S.settings[key] || [];
+  return `<div class="flabel">${esc(label)}</div><div class="chips" data-name="category">${list
+    .map((c) => `<button type="button" class="chip ${c === selected ? 'on' : ''}" data-val="${esc(c)}">${esc(c)}</button>`).join('')}
+    <button type="button" class="addchip" data-act="addCatInline" data-key="${key}">+ Kategori</button></div>
+    ${list.length ? '' : '<div class="small muted">Belum ada kategori. Tekan "+ Kategori" untuk menambah (opsional).</div>'}`;
+}
 const lastKey = (k) => localStorage.getItem('aein_last_' + k);
 const setLast = (k, v) => localStorage.setItem('aein_last_' + k, v);
 
@@ -718,12 +747,12 @@ function formExpense(old, preset = {}) {
   openSheet(old ? 'Ubah pengeluaran' : 'Pengeluaran', `
     ${moneyInput('amount', old?.amount, { big: true, autofocus: !old })}
     ${chips('folderId', folderOpts(fs), folderById(fid) && !folderById(fid).archived ? fid : fs[0]?.id, { label: 'Dari folder', grid: true })}
-    ${chips('category', S.settings.expenseCats.map((c) => ({ val: c, label: c })), cat, { label: 'Kategori' })}
+    ${catPicker('expenseCats', cat, 'Kategori')}
     ${dateNote(old)}`, (form) => {
     const amount = parseMoney(val(form, 'amount'));
     if (amount <= 0) fail('Isi jumlah pengeluaran.');
     const folderId = val(form, 'folderId') || fail('Pilih folder.');
-    const category = val(form, 'category') || 'Lainnya';
+    const category = val(form, 'category');
     setLast('expFolder', folderId);
     commitTx([{ type: 'expense', amount, folderId, category, note: val(form, 'note').trim(), date: val(form, 'date') || todayStr() }], old);
     toast(old ? 'Pengeluaran diubah' : `Tercatat: ${rp(amount)}`);
@@ -738,13 +767,13 @@ function formIncome(old, preset = {}) {
       <div class="money-wrap sm"><span>Rp</span><input name="inc_${f.id}" class="money" inputmode="numeric" value="${v ? num(v) : ''}" placeholder="0"></div></div>`;
   }).join('');
   const form = openSheet(old ? 'Ubah pemasukan' : 'Pemasukan', `
-    ${chips('category', S.settings.incomeCats.map((c) => ({ val: c, label: c })), old?.category || '', { label: 'Sumber' })}
+    ${catPicker('incomeCats', old?.category || '', 'Sumber')}
     <div class="flabel">Masukkan ke folder <span class="muted small">(bisa dibagi ke beberapa folder)</span></div>
     <div class="inc-rows">${rows}</div>
     <div class="kv total"><span>Total</span><b id="incTotal">${rp(old?.amount || 0)}</b></div>
     ${dateNote(old)}`, (form) => {
     const list = [];
-    const base = { type: 'income', category: val(form, 'category') || 'Lainnya', note: val(form, 'note').trim(), date: val(form, 'date') || todayStr() };
+    const base = { type: 'income', category: val(form, 'category'), note: val(form, 'note').trim(), date: val(form, 'date') || todayStr() };
     for (const f of fs) { const a = parseMoney(form.elements['inc_' + f.id].value); if (a > 0) list.push({ ...base, amount: a, folderId: f.id }); }
     if (!list.length) fail('Isi jumlah di minimal satu folder.');
     commitTx(list, old);
@@ -1104,9 +1133,24 @@ const ACTIONS = {
     if (!list.includes(n.trim())) list.push(n.trim());
     saveSettings({ [key]: list });
   },
+  addCatInline: (el) => {
+    const n = (prompt('Nama kategori baru') || '').trim();
+    if (!n) return;
+    const key = el.dataset.key, list = [...(S.settings[key] || [])];
+    if (!list.includes(n)) { list.push(n); saveSettings({ [key]: list }); }
+    const grp = el.parentElement;
+    $$('.chip', grp).forEach((c) => c.classList.remove('on'));
+    let chip = $$('.chip', grp).find((c) => c.dataset.val === n);
+    if (!chip) {
+      chip = document.createElement('button');
+      chip.type = 'button'; chip.className = 'chip'; chip.dataset.val = n; chip.textContent = n;
+      grp.insertBefore(chip, el);
+    }
+    chip.classList.add('on');
+    grp.nextElementSibling?.classList.contains('small') && grp.nextElementSibling.remove();
+  },
   delCat: (el) => {
     const key = el.dataset.key;
-    if (S.settings[key].length <= 1) return toast('Minimal satu kategori.', true);
     if (!confirm(`Hapus kategori "${el.dataset.val}"? Transaksi lama tetap aman.`)) return;
     saveSettings({ [key]: S.settings[key].filter((c) => c !== el.dataset.val) });
   },
