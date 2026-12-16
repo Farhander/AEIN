@@ -715,10 +715,9 @@ function viewFolder() {
   <section class="hero card"><div class="label">${f.kind === 'cash' ? 'Saldo' : 'Nilai folder'}</div><div class="hero-num ${v < 0 ? 'neg' : ''}">${rp(v)}</div>
     ${showCash && f.kind !== 'cash' ? `<div class="hero-sub"><span>Uang tunai di folder <b>${rp(f.balance || 0)}</b></span></div>` : ''}</section>
   ${body}
-  ${f.kind === 'cash' ? `<div class="quick">
-    <button class="qbtn" data-act="form" data-form="expense" data-folder="${f.id}"><span class="qi t-exp">${ic('out')}</span>Pengeluaran</button>
-    <button class="qbtn" data-act="form" data-form="transfer" data-folder="${f.id}"><span class="qi t-xfer">${ic('swap')}</span>Pindah</button>
-    <button class="qbtn" data-act="form" data-form="adjust" data-folder="${f.id}"><span class="qi t-adj">${ic('edit')}</span>Koreksi</button></div>` : f.kind !== 'cash' && !(f.balance || 0) ? '' : `<div class="quick two"><button class="qbtn" data-act="form" data-form="transfer" data-folder="${f.id}"><span class="qi t-xfer">${ic('swap')}</span>Pindah uang</button><button class="qbtn" data-act="form" data-form="adjust" data-folder="${f.id}"><span class="qi t-adj">${ic('edit')}</span>Koreksi tunai</button></div>`}
+  ${f.kind === 'cash' ? `<div class="quick two">
+    <button class="qbtn" data-act="form" data-form="income" data-folder="${f.id}"><span class="qi t-inc">${ic('in')}</span>Pemasukan</button>
+    <button class="qbtn" data-act="form" data-form="expense" data-folder="${f.id}"><span class="qi t-exp">${ic('out')}</span>Pengeluaran</button></div>` : f.kind !== 'cash' && !(f.balance || 0) ? '' : `<div class="quick two"><button class="qbtn" data-act="form" data-form="transfer" data-folder="${f.id}"><span class="qi t-xfer">${ic('swap')}</span>Pindah uang</button><button class="qbtn" data-act="form" data-form="adjust" data-folder="${f.id}"><span class="qi t-adj">${ic('edit')}</span>Koreksi tunai</button></div>`}
   ${monthNav()}
   ${f.kind !== 'cash' && !(f.balance || 0) ? '' : `<div class="stats"><div class="stat card"><div class="label">Masuk</div><div class="v up">${rp(stats.in)}</div></div><div class="stat card"><div class="label">Keluar</div><div class="v down">${rp(stats.out)}</div></div></div>`}
   ${txList(list, f.id)}`;
@@ -874,7 +873,8 @@ function formExpense(old, preset = {}) {
 }
 
 function formIncome(old, preset = {}) {
-  const fs = activeFolders();
+  let fs = activeFolders();
+  if (!old && preset.folder) fs = [...fs.filter((f) => f.id === preset.folder), ...fs.filter((f) => f.id !== preset.folder)];
   const rows = fs.map((f) => {
     const v = old && old.folderId === f.id ? old.amount : '';
     return `<div class="inc-row"><span class="inc-name"><span class="fdot" style="background:${slotVar(f.color)}"></span>${esc(f.emoji || '')} ${esc(f.name)}</span>

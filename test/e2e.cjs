@@ -162,6 +162,24 @@ const shot = (p, n) => p.page.screenshot({ path: `${SHOTS}/${n}.png` });
   await waitVal(A, 'Dana Darurat', 'Rp 3.500.000');
   console.log('✔ Pindah saldo 500rb Operasional → Darurat');
 
+  // Di dalam folder uang hanya ada tombol Pemasukan & Pengeluaran
+  await A.page.locator('.frow', { hasText: 'Rekening Sherina' }).click();
+  await A.page.waitForSelector('.quick .qbtn');
+  const qb = await A.page.$$eval('.quick .qbtn', (els) => els.map((e) => e.textContent.trim()));
+  assert.deepEqual(qb, ['Pemasukan', 'Pengeluaran'], 'tombol folder: ' + qb);
+  await A.page.click('.quick .qbtn[data-form=income]');
+  await A.page.waitForSelector('#sheet.open .inc-rows');
+  const first = await A.page.locator('#sheet .inc-row').first().innerText();
+  assert.ok(first.includes('Rekening Sherina'), 'folder yang dibuka tampil paling atas: ' + first);
+  await A.page.locator('#sheet .inc-row').first().locator('input').fill('2000000');
+  await shot(A, '06b-folder-pemasukan');
+  await submit(A);
+  await A.page.waitForFunction(() => document.querySelector('.hero-num')?.textContent === 'Rp 2.000.000', null, { timeout: 5000 });
+  await shot(A, '06c-folder-rekening');
+  await nav(A, 'home');
+  await waitVal(B, 'Rekening Sherina', 'Rp 2.000.000');
+  console.log('✔ Folder uang: tombol Pemasukan & Pengeluaran saja; pemasukan dari folder Rekening Sherina tersinkron');
+
   // Emas: cukup isi gram — harga palsu 70jt/oz ≈ 2.250.552/g
   await openForm(A, 'gold');
   await chipByText(A, 'folderId', 'Emas Fisik');
