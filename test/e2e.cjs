@@ -96,9 +96,9 @@ const shot = (p, n) => p.page.screenshot({ path: `${SHOTS}/${n}.png` });
   await register(A, 'Ateng', 'ateng@test.com');
   await A.page.waitForSelector('.ghead', { timeout: 15000 });
   await openGroups(A);
-  await A.page.waitForFunction(() => document.querySelectorAll('.frow').length === 7, null, { timeout: 15000 });
+  await A.page.waitForFunction(() => document.querySelectorAll('.frow').length === 8, null, { timeout: 15000 });
   const names = await A.page.$$eval('.frow .fname', (els) => els.map((e) => e.textContent));
-  assert.deepEqual(names, ['Uang Bulanan', 'Dana Darurat', 'Rumah AN Sherina', 'Pajak Mobil n Motor', 'Emas Digital', 'Emas Fisik', 'Saham'], 'hasil migrasi: ' + names);
+  assert.deepEqual(names, ['Uang Bulanan', 'Dana Darurat', 'Rumah AN Sherina', 'Pajak Mobil n Motor', 'Rekening Sherina', 'Emas Digital', 'Emas Fisik', 'Saham'], 'hasil migrasi: ' + names);
   await shot(A, '00-beranda-grup-kosong');
   await openForm(A, 'expense');
   const cats0 = await A.page.$$eval('#sheet .chips[data-name=category] .chip', (els) => els.map((e) => e.dataset.val));
@@ -107,7 +107,7 @@ const shot = (p, n) => p.page.screenshot({ path: `${SHOTS}/${n}.png` });
   await A.page.click('#sheet .ph [data-act=closeSheet]');
   await sleep(300);
   console.log('✔ Kategori bawaan dihapus, kategori buatan sendiri ("Zakat") tetap');
-  console.log('✔ Data lama (4 folder) dimigrasi ke grup Operasional/Tabungan/Aset → 7 folder (emas dipecah Digital & Fisik), tanpa duplikat');
+  console.log('✔ Data lama (4 folder) dimigrasi ke grup Operasional/Tabungan/Aset → 8 folder (emas dipecah Digital & Fisik, + Rekening Sherina), tanpa duplikat');
 
   // Saldo awal operasional 1jt lewat koreksi
   await openForm(A, 'adjust');

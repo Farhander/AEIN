@@ -53,6 +53,7 @@ const DEFAULT_FOLDERS = [
   { name: 'Dana Darurat', kind: 'cash', group: 'tabungan', emoji: '🛟' },
   { name: 'Rumah AN Sherina', kind: 'cash', group: 'tabungan', emoji: '🏠' },
   { name: 'Pajak Mobil n Motor', kind: 'cash', group: 'tabungan', emoji: '🚗' },
+  { name: 'Rekening Sherina', kind: 'cash', group: 'tabungan', emoji: '🏦' },
   { name: 'Emas Digital', kind: 'gold', group: 'aset', emoji: '📱' },
   { name: 'Emas Fisik', kind: 'gold', group: 'aset', emoji: '🪙' },
   { name: 'Saham', kind: 'stock', group: 'aset', emoji: '📈' },
@@ -189,10 +190,11 @@ async function ensureSeed() {
     if (!snap.data().layoutV2) await migrateV2().catch((e) => console.warn('migrasi', e));
     if (!snap.data().catsV2) await migrateCats().catch((e) => console.warn('migrasi kategori', e));
     if (!snap.data().goldV2) await migrateGold().catch((e) => console.warn('migrasi emas', e));
+    if (!snap.data().rekSherinaV1) await migrateRekSherina().catch((e) => console.warn('migrasi rekening', e));
     return;
   }
   const b = writeBatch(db);
-  b.set(hhRef, { settings: DEFAULTS, layoutV2: true, catsV2: true, goldV2: true, createdAt: serverTimestamp(), createdBy: S.user.uid });
+  b.set(hhRef, { settings: DEFAULTS, layoutV2: true, catsV2: true, goldV2: true, rekSherinaV1: true, createdAt: serverTimestamp(), createdBy: S.user.uid });
   DEFAULT_FOLDERS.forEach((f, i) =>
     b.set(doc(foldersCol), { ...f, order: i, color: i, archived: false, balance: 0, grams: 0, goldCost: 0, holdings: {}, createdAt: serverTimestamp() }));
   await b.commit();
@@ -217,6 +219,24 @@ async function migrateGold() {
     if (!has(/digital/i)) tr.set(doc(foldersCol), { ...blank, name: 'Emas Digital', emoji: '📱', order: base - 0.5, color: nextColor() });
     if (!fisik) tr.set(doc(foldersCol), { ...blank, name: 'Emas Fisik', emoji: '🪙', order: base + 0.5, color: nextColor() });
     tr.set(hhRef, { goldV2: true }, { merge: true });
+  });
+}
+
+// Sekali jalan: tambah folder "Rekening Sherina" di grup Tabungan (lewati kalau sudah dibuat manual)
+async function migrateRekSherina() {
+  const existing = (await getDocs(foldersCol)).docs.map((d) => ({ id: d.id, ...d.data() }));
+  await runTransaction(db, async (tr) => {
+    const h = await tr.get(hhRef);
+    if (h.data()?.rekSherinaV1) return;
+    if (!existing.some((f) => /rekening\s*sherina/i.test(f.name || ''))) {
+      const tab = existing.filter((f) => groupOf(f) === 'tabungan' && !f.archived);
+      const order = Math.max(-1, ...(tab.length ? tab : existing).map((f) => f.order ?? 0)) + 0.5;
+      const usedColors = new Set(existing.map((f) => f.color));
+      let color = 0; while (usedColors.has(color)) color++;
+      tr.set(doc(foldersCol), { name: 'Rekening Sherina', kind: 'cash', group: 'tabungan', emoji: '🏦', order, color, archived: false,
+        balance: 0, grams: 0, goldCost: 0, holdings: {}, createdAt: serverTimestamp() });
+    }
+    tr.set(hhRef, { rekSherinaV1: true }, { merge: true });
   });
 }
 
