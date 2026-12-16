@@ -3,7 +3,7 @@
 Aplikasi keuangan bulanan berbasis web (PWA). Ringan, dipasang ke Home Screen iPhone, dan tersinkron *realtime* antar dua HP.
 
 **Fitur**
-- Beranda ringkas: **Total aset** + 3 grup yang bisa dibuka-tutup: **Operasional** (Uang Bulanan), **Tabungan** (Dana Darurat, Rumah AN Sherina, Pajak Mobil n Motor), **Aset** (Emas Digital, Emas Fisik, Saham). Folder bisa ditambah, diubah, dipindah grup, dan diarsipkan.
+- Beranda ringkas: **Total aset** + 3 grup yang bisa dibuka-tutup: **Operasional** (Uang Bulanan), **Tabungan** (Dana Darurat, Rumah AN Sherina, Pajak Mobil n Motor, Rekening Sherina), **Aset** (Emas Digital, Emas Fisik, Saham). Folder bisa ditambah, diubah, dipindah grup, dan diarsipkan.
 - Catat **pengeluaran** (dengan kategori), **pemasukan/gaji** (bisa langsung dibagi ke beberapa folder), dan **pindah saldo** antar folder.
 - Saldo **terbawa otomatis** ke bulan berikutnya.
 - **Emas:** cukup isi gram (dipisah Emas Digital & Emas Fisik), nilainya dihitung dari harga emas terkini. Bisa ditambah selisih % untuk harga Antam, atau diisi harga manual.
