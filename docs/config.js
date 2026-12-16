@@ -11,6 +11,7 @@ window.AEIN_CONFIG = {
     appId: '1:252989697722:web:82a7ded4ad829ac0765c83',
   },
   householdId: 'aein',
+  allowSignup: false, // true = tampilkan tombol Daftar (aktifkan juga sign-up di Firebase)
   stockApiUrl: '', // opsional; bisa juga diisi lewat menu Atur di aplikasi
-  version: '202612160745',
+  version: '202612160817',
 };

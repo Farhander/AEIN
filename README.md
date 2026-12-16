@@ -60,6 +60,8 @@ Alternatif lain: Firebase Hosting (`npx firebase deploy --only hosting`), Netlif
 4. Lakukan hal yang sama di HP pasangan.
 
 > Setelah kalian berdua terdaftar, tutup pendaftaran agar lebih aman: Firebase → **Authentication → Settings → User actions**, hilangkan centang **Enable create (sign-up)**, lalu Save.
+>
+> Tombol **Daftar** di aplikasi disembunyikan lewat `allowSignup: false` di `docs/config.js`. Untuk menambah akun baru: ubah jadi `true`, aktifkan lagi sign-up di Firebase, tambahkan emailnya di Firestore Rules, lalu kembalikan ke `false`.
 
 ### 8. Isi saldo awal
 - **Uang:** buka folder → **Koreksi**, lalu isi saldo sebenarnya saat ini.

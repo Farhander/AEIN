@@ -108,7 +108,8 @@ function authErr(e) {
 }
 
 function renderAuth(mode = 'login', msg = '') {
-  const reg = mode === 'register';
+  // Pendaftaran ditutup kecuali allowSignup: true di config.js
+  const reg = mode === 'register' && !!CFG.allowSignup;
   main.innerHTML = `
   <div class="auth">
     <div class="logo-wrap"><img src="icons/icon-192.png" alt="" class="logo-img"><div class="logo">AEIN</div><div class="muted">Keuangan Ateng &amp; Sherina</div></div>
@@ -120,7 +121,7 @@ function renderAuth(mode = 'login', msg = '') {
       ${msg ? `<p class="msg">${esc(msg)}</p>` : ''}
       <button class="btn primary block" type="submit">${reg ? 'Daftar' : 'Masuk'}</button>
       <div class="auth-links">
-        <button type="button" class="link" data-act="authMode" data-mode="${reg ? 'login' : 'register'}">${reg ? 'Sudah punya akun? Masuk' : 'Belum punya akun? Daftar'}</button>
+        ${CFG.allowSignup ? `<button type="button" class="link" data-act="authMode" data-mode="${reg ? 'login' : 'register'}">${reg ? 'Sudah punya akun? Masuk' : 'Belum punya akun? Daftar'}</button>` : ''}
         ${reg ? '' : `<button type="button" class="link" data-act="forgot">Lupa password</button>`}
       </div>
     </form>
