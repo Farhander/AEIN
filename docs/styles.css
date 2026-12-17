@@ -387,3 +387,9 @@ button.hold { gap: 12px; }
 .hold .hl { flex: 1; min-width: 0; }
 .hold .hl .muted { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .hold .r { flex: none; white-space: nowrap; }
+
+/* Tombol sembunyikan nominal */
+.hero-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; position: relative; z-index: 1; }
+.eye { width: 36px; height: 36px; margin: -8px -8px -8px 0; border-radius: 50%; display: grid; place-items: center; color: #fff; background: rgba(255, 255, 255, .16); }
+.eye:active { background: rgba(255, 255, 255, .3); }
+.eye .ico { width: 19px; height: 19px; }

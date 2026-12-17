@@ -297,6 +297,22 @@ const shot = (p, n) => p.page.screenshot({ path: `${SHOTS}/${n}.png` });
   assert.equal(await groupVal(A, 'operasional'), await folderVal(A, 'Uang Bulanan'));
   assert.equal(await groupVal(A, 'aset'), 'Rp 12.626.933');
   console.log('✔ Total per grup benar (Aset = emas + saham)');
+
+  // Sembunyikan nominal (seperti m-banking), tersimpan setelah dibuka ulang, tidak mempengaruhi HP lain
+  const total0 = await A.page.innerText('.hero-num');
+  await A.page.click('.hero [data-act=toggleHide]');
+  await A.page.waitForFunction(() => document.querySelector('.hero-num')?.textContent === 'Rp ******');
+  assert.equal(await folderVal(A, 'Uang Bulanan'), 'Rp ******');
+  assert.equal(await groupVal(A, 'aset'), 'Rp ******');
+  assert.ok(!/Rp \d/.test(await A.page.innerText('#main')), 'tidak ada nominal yang terlihat di beranda');
+  await shot(A, '02c-beranda-disembunyikan');
+  await A.page.reload();
+  await A.page.waitForSelector('.hero-num');
+  assert.equal(await A.page.innerText('.hero-num'), 'Rp ******', 'pilihan sembunyi tetap setelah dibuka ulang');
+  assert.notEqual(await B.page.innerText('.hero-num'), 'Rp ******', 'HP Sherina tidak ikut tersembunyi');
+  await A.page.click('.hero [data-act=toggleHide]');
+  await A.page.waitForFunction((t) => document.querySelector('.hero-num')?.textContent === t, total0);
+  console.log('✔ Tombol mata: nominal beranda jadi Rp ****** dan bisa ditampilkan lagi');
   // Saham dengan harga rata-rata desimal (seperti TRUE @66,54)
   await openForm(A, 'stock');
   await A.page.fill('#sheet [name=ticker]', 'TRUE');

@@ -1,7 +1,7 @@
 // Service worker: menyimpan file aplikasi supaya cepat dibuka & bisa jalan offline.
 // Data (Firestore) disinkronkan oleh SDK Firebase sendiri, bukan lewat file ini.
-const VERSION = 'aein-202612160900';
-const SHELL = ['./', 'index.html', 'styles.css?v=202612160900', 'app.js?v=202612160900', 'config.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/apple-touch-icon.png'];
+const VERSION = 'aein-202612170640';
+const SHELL = ['./', 'index.html', 'styles.css?v=202612170640', 'app.js?v=202612170640', 'config.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/apple-touch-icon.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(VERSION).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));

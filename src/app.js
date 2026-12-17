@@ -85,6 +85,8 @@ const ICON = {
   wallet: '<rect x="3" y="6" width="18" height="13" rx="3"/><path d="M3 10h18M16 14.5h2"/>',
   safe: '<rect x="3" y="4" width="18" height="15" rx="3"/><circle cx="12" cy="11.5" r="3"/><path d="M7 19v2M17 19v2"/>',
   chart: '<path d="M4 20V10M10 20V4M16 20v-7M21 20H3"/>',
+  eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+  eyeoff: '<path d="M3 3l18 18M10.6 5.1A10 10 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3.2 4.2M6.6 6.6A16.5 16.5 0 0 0 2 12s3.5 7 10 7a9.700 9.700 0 0 0 5.4-1.6"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/>',
   receipt: '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/>',
 };
 const ic = (n) => `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true">${ICON[n] || ''}</svg>`;
@@ -115,6 +117,7 @@ const S = {
   online: navigator.onLine,
   chartTable: false,
   open: JSON.parse(localStorage.getItem('aein_open') || '{}'),
+  hide: localStorage.getItem('aein_hide') === '1', // sembunyikan nominal di beranda
 };
 
 /* ---------------- Auth ---------------- */
@@ -494,6 +497,10 @@ function monthNav() {
   </div>`;
 }
 
+// Sembunyikan nominal di beranda (seperti m-banking)
+const HIDDEN = 'Rp ******';
+const M = (str) => (S.hide && S.view === 'home' && str ? HIDDEN : str);
+
 function folderCard(f) {
   const v = folderValue(f);
   let sub = KIND[f.kind];
@@ -502,7 +509,7 @@ function folderCard(f) {
   if (f.kind === 'cash') {
     const out = monthTx().filter((t) => t.type === 'expense' && t.folderId === f.id).reduce((s, t) => s + t.amount, 0);
     const inn = monthTx().reduce((s, t) => s + Math.max(0, balanceDelta(t, f.id)), 0);
-    sub = out ? `Keluar ${monthShort(S.month)}: ${rp(out)}` : inn ? `Masuk ${monthShort(S.month)}: ${rp(inn)}` : '';
+    sub = out ? `Keluar ${monthShort(S.month)}: ${M(rp(out))}` : inn ? `Masuk ${monthShort(S.month)}: ${M(rp(inn))}` : '';
   }
   let pl = '';
   if (f.kind !== 'cash') {
@@ -515,7 +522,7 @@ function folderCard(f) {
   return `<button class="frow" data-act="openFolder" data-id="${f.id}">
     <span class="femoji">${esc(f.emoji || '📁')}</span>
     <span class="fbody"><span class="fname">${esc(f.name)}</span>${sub ? `<span class="fsub">${esc(sub)}</span>` : ''}</span>
-    <span class="fval"><span class="${v < 0 ? 'neg' : ''}">${rp(v)}</span>${pl}</span>
+    <span class="fval"><span class="${v < 0 ? 'neg' : ''}">${M(rp(v))}</span>${pl}</span>
   </button>`;
 }
 
@@ -539,14 +546,14 @@ function viewHome() {
     let sub = `${g.list.length} folder`, meter = '';
     if (g.id === 'operasional') {
       const out = monthTx().filter((t) => t.type === 'expense' && g.list.some((f) => f.id === t.folderId)).reduce((a, t) => a + t.amount, 0);
-      if (out) sub = `Keluar ${monthShort(S.month)}: ${rp(out)}`;
+      if (out) sub = `Keluar ${monthShort(S.month)}: ${M(rp(out))}`;
       // Meter: terpakai bulan ini dibanding (terpakai + sisa saldo sekarang)
       const left = Math.max(0, g.value), base = out + left;
       if (out && base > 0 && S.month === curMonth()) {
         const p = Math.min(100, (out / base) * 100);
         meter = `<div class="meter ${p >= 85 ? 'hot' : ''}" role="img" aria-label="Terpakai ${Math.round(p)}%">
           <div class="mt-track"><div class="mt-fill" style="width:${p.toFixed(1)}%"></div></div>
-          <div class="mt-txt"><span>Keluar <b>${rp(out)}</b> · ${Math.round(p)}%</span><span>Sisa <b>${rp(left)}</b></span></div></div>`;
+          <div class="mt-txt"><span>Keluar <b>${M(rp(out))}</b> · ${Math.round(p)}%</span><span>Sisa <b>${M(rp(left))}</b></span></div></div>`;
         sub = `${g.list.length} folder · bulan ini`;
       }
     }
@@ -559,7 +566,7 @@ function viewHome() {
       <button class="ghead" data-act="toggleGroup" data-id="${g.id}" aria-expanded="${open}">
         <span class="gicon" style="--c:${slotVar(g.slot)}">${ic(g.icon)}</span>
         <span class="fbody"><span class="gname">${g.name}</span><span class="fsub">${esc(sub)}</span></span>
-        <span class="fval"><span class="${g.value < 0 ? 'neg' : ''}">${rp(g.value)}</span>${pl}</span>
+        <span class="fval"><span class="${g.value < 0 ? 'neg' : ''}">${M(rp(g.value))}</span>${pl}</span>
         <span class="chev" aria-hidden="true">›</span>
       </button>
       ${meter}
@@ -569,11 +576,12 @@ function viewHome() {
   return `
   <header class="top"><div><div class="hello">Hai, ${esc(firstName(myName()))} 👋</div><div class="brand">AEIN</div></div>${avatar()}</header>
   <section class="hero card brandy">
-    <div class="label">Total aset kita</div>
-    <div class="hero-num">${rp(total)}</div>
+    <div class="hero-top"><span class="label">Total aset kita</span>
+      <button class="eye" data-act="toggleHide" aria-label="${S.hide ? 'Tampilkan nominal' : 'Sembunyikan nominal'}" aria-pressed="${S.hide}">${ic(S.hide ? 'eyeoff' : 'eye')}</button></div>
+    <div class="hero-num">${M(rp(total))}</div>
     <div class="hero-mini">
-      <div><i>${ic('in')}</i><span>Masuk ${monthShort(S.month)}</span><b>${rp(inc)}</b></div>
-      <div><i>${ic('out')}</i><span>Keluar ${monthShort(S.month)}</span><b>${rp(exp)}</b></div>
+      <div><i>${ic('in')}</i><span>Masuk ${monthShort(S.month)}</span><b>${M(rp(inc))}</b></div>
+      <div><i>${ic('out')}</i><span>Keluar ${monthShort(S.month)}</span><b>${M(rp(exp))}</b></div>
     </div>
   </section>
   ${groups}
@@ -618,7 +626,7 @@ function txList(list, fid = null) {
     html += `<button class="tx" data-act="txDetail" data-id="${t.id}">
       ${i.icon}
       <span class="tx-body"><span class="tx-title">${esc(i.title)}${t._pending ? ' <span class="pend" title="Belum tersinkron">⏳</span>' : ''}</span><span class="tx-sub">${esc(i.sub)}</span></span>
-      <span class="tx-amt ${i.cls}">${i.amtStr}</span></button>`;
+      <span class="tx-amt ${i.cls}">${M(i.amtStr)}</span></button>`;
   }
   return `<div class="txlist card">${html}</div>`;
 }
@@ -1210,6 +1218,11 @@ const ACTIONS = {
     if (n && n.trim()) { await updateProfile(auth.currentUser, { displayName: n.trim() }); S.user = auth.currentUser; render(); }
   },
   view: (el) => { S.view = el.dataset.view; closeSheet(); render(); window.scrollTo(0, 0); },
+  toggleHide: () => {
+    S.hide = !S.hide;
+    localStorage.setItem('aein_hide', S.hide ? '1' : '0');
+    render();
+  },
   toggleGroup: (el) => {
     S.open[el.dataset.id] = !S.open[el.dataset.id];
     localStorage.setItem('aein_open', JSON.stringify(S.open));
